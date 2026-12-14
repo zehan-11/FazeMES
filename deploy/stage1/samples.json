@@ -1,0 +1,187 @@
+{
+  "checkedAt": "2026-12-14T22:32:03+08:00",
+  "sourceCommit": "e512b609710e1a08cdcf16357834a049fa86ad04",
+  "permission": "mes:pro-work-order:query",
+  "cases": [
+    {
+      "case": "allowed",
+      "authenticated": true,
+      "hasQueryPermission": true,
+      "request": {
+        "method": "GET",
+        "url": "http://127.0.0.1:48085/admin-api/mes/pro/work-order/get?id=972915",
+        "headers": {
+          "tenant-id": "1",
+          "Accept": "application/json",
+          "Authorization": "Bearer <redacted>"
+        }
+      },
+      "http": 200,
+      "response": {
+        "code": 0,
+        "msg": "",
+        "data": {
+          "id": 972915,
+          "code": "TST-MFG-PROGRESS",
+          "quantity": "30.000000",
+          "quantityProduced": "5.000000",
+          "unitMeasureName": "件",
+          "status": 1,
+          "requestDate": 1794898779000
+        }
+      }
+    },
+    {
+      "case": "denied",
+      "authenticated": true,
+      "hasQueryPermission": false,
+      "request": {
+        "method": "GET",
+        "url": "http://127.0.0.1:48085/admin-api/mes/pro/work-order/get?id=972915",
+        "headers": {
+          "tenant-id": "1",
+          "Accept": "application/json",
+          "Authorization": "Bearer <redacted>"
+        }
+      },
+      "http": 200,
+      "response": {
+        "code": 403,
+        "msg": "没有该操作权限",
+        "data": null
+      }
+    },
+    {
+      "case": "missing",
+      "authenticated": true,
+      "hasQueryPermission": true,
+      "request": {
+        "method": "GET",
+        "url": "http://127.0.0.1:48085/admin-api/mes/pro/work-order/get?id=999999999",
+        "headers": {
+          "tenant-id": "1",
+          "Accept": "application/json",
+          "Authorization": "Bearer <redacted>"
+        }
+      },
+      "http": 200,
+      "response": {
+        "code": 0,
+        "msg": "",
+        "data": null
+      }
+    }
+  ],
+  "pageViaProxy": {
+    "id": 972915,
+    "code": "TST-MFG-PROGRESS",
+    "quantity": "30.000000",
+    "quantityProduced": "5.000000",
+    "unitMeasureName": "件"
+  },
+  "samples": [
+    {
+      "workOrder": {
+        "id": 972915,
+        "code": "TST-MFG-PROGRESS",
+        "quantity": "30.000000",
+        "quantityProduced": "5.000000",
+        "unitMeasureName": "件",
+        "requestDate": 1794898779000,
+        "status": 1
+      },
+      "workshop": {
+        "id": 900001,
+        "name": "教学试制车间"
+      },
+      "task": {
+        "id": 28,
+        "workstationId": 900002,
+        "workstationName": "演示装配工作站",
+        "routeId": 900001,
+        "processId": 900002,
+        "processName": "组件装配",
+        "quantity": "30.000000",
+        "producedQuantity": "5.000000",
+        "startTime": 1794610779000,
+        "checkFlag": false
+      },
+      "keyFlag": true,
+      "stationAvailable": true,
+      "firstProcess": false,
+      "availableSources": [
+        {
+          "id": 29,
+          "available": "5.000000"
+        }
+      ],
+      "unconfirmedRequiredSteps": []
+    },
+    {
+      "workOrder": {
+        "id": 972977,
+        "code": "S1-PQC-001",
+        "quantity": "4.000000",
+        "quantityProduced": "0.000000",
+        "unitMeasureName": "件",
+        "requestDate": 1797840000000,
+        "status": 1
+      },
+      "workshop": {
+        "id": 900001,
+        "name": "教学试制车间"
+      },
+      "task": {
+        "id": 76,
+        "workstationId": 980007,
+        "workstationName": "测试·质量门控工位",
+        "routeId": 972104,
+        "processId": 972112,
+        "processName": "测试·精加工与尺寸全检",
+        "quantity": "4.000000",
+        "producedQuantity": "0.000000",
+        "startTime": 1797206400000,
+        "checkFlag": true
+      },
+      "keyFlag": true,
+      "stationAvailable": true,
+      "firstProcess": true,
+      "availableSources": [],
+      "unconfirmedRequiredSteps": []
+    },
+    {
+      "workOrder": {
+        "id": 972922,
+        "code": "TST-BROKY-ORDER-A",
+        "quantity": "100.000000",
+        "quantityProduced": "0.000000",
+        "unitMeasureName": "台",
+        "requestDate": 1796453979000,
+        "status": 1
+      },
+      "workshop": {
+        "id": 972001,
+        "name": "Broky装配车间"
+      },
+      "task": {
+        "id": 75,
+        "workstationId": 972101,
+        "workstationName": "Broky结构总装工作站",
+        "routeId": 972101,
+        "processId": 972101,
+        "processName": "Broky结构总装",
+        "quantity": "4.000000",
+        "producedQuantity": "0.000000",
+        "startTime": 1797206400000,
+        "checkFlag": false
+      },
+      "keyFlag": false,
+      "stationAvailable": true,
+      "firstProcess": true,
+      "availableSources": [],
+      "unconfirmedRequiredSteps": [
+        "FG-10-CHECK"
+      ]
+    }
+  ]
+}
