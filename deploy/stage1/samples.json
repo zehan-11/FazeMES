@@ -1,5 +1,5 @@
 {
-  "checkedAt": "2026-12-14T22:32:03+08:00",
+  "checkedAt": "2026-12-15T20:25:08+08:00",
   "sourceCommit": "e512b609710e1a08cdcf16357834a049fa86ad04",
   "permission": "mes:pro-work-order:query",
   "cases": [
@@ -96,6 +96,7 @@
       },
       "task": {
         "id": 28,
+        "itemId": 900103,
         "workstationId": 900002,
         "workstationName": "演示装配工作站",
         "routeId": 900001,
@@ -115,7 +116,14 @@
           "available": "5.000000"
         }
       ],
-      "unconfirmedRequiredSteps": []
+      "unconfirmedRequiredSteps": [],
+      "materials": {
+        "itemId": 900102,
+        "perUnit": "4.000000",
+        "remaining": "25.000000",
+        "usableWip": "96.000000",
+        "maxSampleQuantity": "5.000000"
+      }
     },
     {
       "workOrder": {
@@ -133,6 +141,7 @@
       },
       "task": {
         "id": 76,
+        "itemId": 981023,
         "workstationId": 980007,
         "workstationName": "测试·质量门控工位",
         "routeId": 972104,
@@ -147,7 +156,23 @@
       "stationAvailable": true,
       "firstProcess": true,
       "availableSources": [],
-      "unconfirmedRequiredSteps": []
+      "unconfirmedRequiredSteps": [],
+      "materials": {
+        "itemId": 900101,
+        "perUnit": "1.000000",
+        "remaining": "4.000000",
+        "ipqcType": 5,
+        "templateId": 986004,
+        "indicatorId": 986006,
+        "issueId": 55,
+        "issueCode": "S1-ISS-PQC-002",
+        "receiptId": 986050,
+        "batchId": 986304,
+        "receiptCode": "S1-RCV-PQC-001",
+        "otherReservedQuantity": "8953.000000",
+        "usableWip": "4.000000",
+        "maxSampleQuantity": "4.000000"
+      }
     },
     {
       "workOrder": {
@@ -165,6 +190,7 @@
       },
       "task": {
         "id": 75,
+        "itemId": 972101,
         "workstationId": 972101,
         "workstationName": "Broky结构总装工作站",
         "routeId": 972101,
