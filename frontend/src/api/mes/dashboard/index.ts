@@ -1,5 +1,18 @@
 import request from '@/config/axios'
+export interface ProductionEvent {
+  eventId: string
+  sourceCode: string
+  workOrderId: number
+  attempts: number
+  sent: boolean | number
+  eventTime: string
+  kind?: string
+  message?: string
+}
+
 export interface ProductionDashboard {
+  statisticsSource?: 'local' | 'fallback' | 'rmi'
+  eventsEnabled?: boolean
   produced: number | string
   qualified: number | string
   rejected: number | string
@@ -47,6 +60,7 @@ export interface ProductionDashboard {
   }[]
 }
 export const DashboardApi = {
+  activity: () => request.get<ProductionEvent[]>({ url: '/mes/dashboard/activity' }),
   production: (params: { workshopId?: number; workstationId?: number; date: string }) =>
     request.get<ProductionDashboard>({ url: '/mes/dashboard/production', params })
 }

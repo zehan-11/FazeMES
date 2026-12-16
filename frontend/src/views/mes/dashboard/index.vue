@@ -55,6 +55,7 @@
         }}</span>
         <el-switch v-model="autoRefresh" active-text="30秒刷新" aria-label="自动刷新" />
         <el-button :loading="loading" @click="load">刷新</el-button>
+        <el-button v-if="data?.eventsEnabled" @click="activityOpen = true">生产协同</el-button>
         <el-button @click="toggleFullscreen">全屏</el-button>
         <HistoryBackButton with-label />
       </div>
@@ -288,6 +289,16 @@
       /></el-table>
       <el-button class="mt-16px" type="primary" @click="enterWorkbench">进入工位工作台</el-button>
     </el-drawer>
+    <el-drawer
+      v-model="activityOpen"
+      :append-to="screen"
+      append-to-body
+      destroy-on-close
+      title="生产协同"
+      size="min(560px, 100vw)"
+    >
+      <ProductionActivity v-if="activityOpen" :source="data?.statisticsSource" />
+    </el-drawer>
   </div>
 </template>
 
@@ -304,6 +315,8 @@ import ChinaDistributionMap from './components/ChinaDistributionMap.vue'
 import { YUNSHU_EXAMPLE_CITIES } from './components/chinaDistribution'
 defineOptions({ name: 'MesProductionDashboard' })
 const router = useRouter()
+const ProductionActivity = defineAsyncComponent(() => import('./components/ProductionActivity.vue'))
+const activityOpen = ref(false)
 const screen = ref<HTMLElement>()
 const data = ref<ProductionDashboard>()
 const mapExample = ref(false)

@@ -32,6 +32,9 @@ export default ({command, mode}: ConfigEnv): UserConfig => {
             strictPort: true,
             open: env.VITE_OPEN === 'true',
             proxy: env.VITE_API_PROXY_TARGET ? {
+                ...(env.VITE_STATISTICS_PROXY_TARGET ? {
+                    '/ws': { target: env.VITE_STATISTICS_PROXY_TARGET, changeOrigin: true }
+                } : {}),
                 '/infra/ws': {
                     target: env.VITE_API_PROXY_TARGET,
                     changeOrigin: true,
