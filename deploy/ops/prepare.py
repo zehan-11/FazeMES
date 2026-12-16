@@ -38,6 +38,24 @@ class Hash {
     return accounts, hashes
 
 
+def demo_config():
+    directory = LAB / "redis-demo"
+    config = LAB / "demo-redis.conf"
+    if directory.is_symlink() or directory.is_junction() or config.is_symlink():
+        raise RuntimeError("Refusing redirected demo paths")
+    directory.mkdir(exist_ok=True)
+    if not config.exists():
+        with config.open("x", encoding="utf-8") as out:
+            out.write(f"""bind 127.0.0.1
+protected-mode yes
+port 6397
+requirepass {secrets.token_hex(24)}
+dir "{directory.as_posix()}"
+save ""
+appendonly no
+""")
+
+
 def prepare():
     if any((LAB / name).exists() for name in ("mysql", "accounts.local.json", "init.sql")):
         raise RuntimeError("Existing data or incomplete setup. Nothing will be overwritten.")
@@ -163,7 +181,7 @@ def migrate():
     check_instance()
     if not (LAB / "initialized").exists():
         raise RuntimeError("Incomplete initialization. Check database.log before restarting.")
-    for name in ("schema.sql", "menu.sql", "services.sql"):
+    for name in ("schema.sql", "menu.sql", "services.sql", "alerts.sql"):
         sql((HERE / name).read_text(encoding="utf-8"), name)
     # Only the new lab's restricted observer gets these explicit grants. No existing roles are changed.
     sql("""INSERT INTO system_role_menu (tenant_id,role_id,menu_id,creator,updater)
@@ -185,4 +203,5 @@ if __name__ == "__main__":
     elif task in ("backend", "frontend"):
         print(backend() if task == "backend" else frontend())
     elif task != "setup":
-        {"prepare": prepare, "bootstrap": bootstrap, "check": check_instance, "migrate": migrate}[task]()
+        {"prepare": prepare, "bootstrap": bootstrap, "check": check_instance, "migrate": migrate,
+         "demo": demo_config}[task]()

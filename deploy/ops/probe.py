@@ -40,7 +40,17 @@ def frontend():
 def redis():
     config = json.loads((LAB / "application-ops.yaml").read_text(encoding="utf-8"))
     password = config["spring"]["data"]["redis"]["password"].encode()
-    with socket.create_connection((HOST, 6396), timeout=1.5) as sock:
+    return ping(6396, password)
+
+
+def demo_redis():
+    lines = (LAB / "demo-redis.conf").read_text(encoding="utf-8").splitlines()
+    password = next((line[12:] for line in lines if line.startswith("requirepass ")), "")
+    return len(password) == 48 and ping(6397, password.encode())
+
+
+def ping(port, password):
+    with socket.create_connection((HOST, port), timeout=1.5) as sock:
         sock.sendall(b"*2\r\n$4\r\nAUTH\r\n$" + str(len(password)).encode() + b"\r\n" + password
                      + b"\r\n*1\r\n$4\r\nPING\r\n")
         with sock.makefile("rb") as reader:
@@ -70,7 +80,7 @@ def mysql():
             and Path(fields[2]).resolve() == LAB / "mysql" and fields[3:] == [HOST, "1"])
 
 
-TARGETS = {"backend": backend, "frontend": frontend, "mysql": mysql, "redis": redis}
+TARGETS = {"backend": backend, "frontend": frontend, "mysql": mysql, "redis": redis, "demoRedis": demo_redis}
 REASONS = {"OK", "INVALID_RESPONSE", "TIMEOUT", "CONNECTION_FAILED", "HTTP_ERROR", "CHECK_FAILED"}
 
 

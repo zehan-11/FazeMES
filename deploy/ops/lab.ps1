@@ -1,7 +1,7 @@
 #requires -Version 7.4
 [CmdletBinding()]
 param(
-    [ValidateSet('start','restart','restart-backend','restart-frontend','restart-probe','stop','status','migrate','data','probe','retention')]
+    [ValidateSet('start','restart','restart-backend','restart-frontend','restart-probe','stop','status','migrate','data','probe','retention','demo-start','demo-stop')]
     [string]$Action='start',
     [switch]$KeepAlive,
     [switch]$LegacyDashboard,
@@ -11,7 +11,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath "$PSScriptRoot/../..").Path
 $lab = Join-Path $root '.runtime\ops'
-$ports = [ordered]@{mysql=3326; redis=6396; backend=48086; frontend=5186}
+$ports = [ordered]@{mysql=3326; redis=6396; demoRedis=6397; backend=48086; frontend=5186}
+$redisExe = "$root\.runtime\redis-bin\redis-server.exe"
 $env:PYTHONDONTWRITEBYTECODE = '1'
 
 function Invoke-OpsHelper([string]$Task) {
@@ -33,6 +34,8 @@ function Get-OpsProcess([string]$Name) {
     $proc = Get-Process -Id $saved.id -ErrorAction SilentlyContinue
     if (!$proc -or $proc.StartTime.ToUniversalTime().Ticks -ne $saved.start) { return }
     if (!$proc.CommandLine -or !$proc.CommandLine.Contains("$lab\")) { throw "Cannot verify $Name PID $($proc.Id)" }
+    if ($Name -eq 'demoRedis' -and ($proc.Path -ne $redisExe -or
+        !$proc.CommandLine.Contains('"' + "$lab\demo-redis.conf" + '"'))) { throw 'Unexpected demo process' }
     return $proc
 }
 
@@ -88,7 +91,23 @@ function Stop-OpsApp([string]$Name) {
     Write-Host "Stopped $Name ($($proc.Id))"
 }
 
+function Start-OpsDemo {
+    if ((Test-OpsPort $ports.demoRedis) -and !(Get-OpsProcess demoRedis)) { throw 'Port 6397 already in use' }
+    Invoke-OpsHelper demo
+    Start-OpsService demoRedis $redisExe @("$lab\demo-redis.conf")
+}
+
 Invoke-OpsHelper setup
+if ($Action -eq 'demo-stop') {
+    Stop-OpsApp demoRedis
+    if (Test-OpsPort $ports.demoRedis) { throw 'Unowned port 6397 left untouched' }
+    return
+}
+if ($Action -eq 'demo-start') {
+    Start-OpsDemo
+    if ($KeepAlive) { Wait-Process -Id (Get-OpsProcess demoRedis).Id }
+    return
+}
 if ($Action -eq 'status') {
     foreach ($name in $ports.Keys) {
         $proc = Get-OpsProcess $name
@@ -99,7 +118,7 @@ if ($Action -eq 'status') {
     return
 }
 if ($Action -eq 'stop') {
-    foreach ($name in 'probe','frontend','backend','redis','mysql') {
+    foreach ($name in 'probe','frontend','backend','demoRedis','redis','mysql') {
         $proc = Get-OpsProcess $name
         if (!$proc) { continue }
         if ($name -eq 'mysql') {
@@ -153,7 +172,8 @@ if ($fresh) {
 Start-OpsService mysql mysqld.exe $options
 if ($fresh) { Invoke-OpsHelper bootstrap }
 Invoke-OpsHelper migrate
-Start-OpsService redis "$root\.runtime\redis-bin\redis-server.exe" @("$lab\redis.conf")
+Start-OpsService redis $redisExe @("$lab\redis.conf")
+if ($Action -in 'start','data','probe','restart') { Start-OpsDemo }
 if ($Action -eq 'probe') {
     Start-OpsProbe
     if ($KeepAlive) { Wait-Process -Id (Get-OpsProcess probe).Id }

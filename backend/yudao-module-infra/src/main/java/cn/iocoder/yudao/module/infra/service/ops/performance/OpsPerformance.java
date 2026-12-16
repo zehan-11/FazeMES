@@ -128,6 +128,26 @@ public class OpsPerformance extends StatFilterContextListenerAdapter {
         }
     }
 
+    // Alert evaluation uses the same persisted minute and percentile calculation as the performance view.
+    public synchronized long committedBefore(long now) {
+        long boundary = (now - 10_000) / MINUTE * MINUTE;
+        synchronized (pending) {
+            return Math.min(boundary, pending.keySet().stream().mapToLong(Key::minute).min().orElse(boundary));
+        }
+    }
+
+    public record Minute(long at, String method, String route, long requests, long errors,
+                         long p95, double errorRate, String trace) {}
+
+    public List<Minute> minutes(long from, long before) {
+        return store.read(from, before - 1).entrySet().stream().map(e -> {
+            var k = e.getKey();
+            var s = e.getValue().summary(MINUTE);
+            return new Minute(k.minute(), k.method(), k.route(), s.requests(),
+                    s.systemErrors() + s.businessErrors() + s.denied(), s.p95(), s.errorRate(), s.worstTrace());
+        }).toList();
+    }
+
     public record Endpoint(String method, String route, Summary stats) {}
     public record Point(long at, Summary stats) {}
     public record View(String instance, long from, long to, long slowMs, boolean legacyDashboard,
