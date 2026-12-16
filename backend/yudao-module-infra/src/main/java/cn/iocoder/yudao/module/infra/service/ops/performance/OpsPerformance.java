@@ -157,6 +157,7 @@ public class OpsPerformance extends StatFilterContextListenerAdapter {
     public View view(String range, String method, String route) {
         int minutes = switch (range) {
             case "15m" -> 15;
+            case "30m" -> 30;
             case "1h" -> 60;
             case "6h" -> 360;
             default -> throw exception(BAD_REQUEST);

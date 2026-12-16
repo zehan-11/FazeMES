@@ -38,10 +38,17 @@ import { getOpsHistory, type OpsSeries } from '@/api/infra/ops'
 import { formatDate } from '@/utils/formatTime'
 import { useAppStore } from '@/store/modules/app'
 
-const props = defineProps<{ refreshAt: number }>()
+const props = defineProps<{ refreshAt: number; initialRange?: string }>()
 const appStore = useAppStore()
 const metric = defineModel<string>({ required: true })
-const ranges = { '15m': '15 分钟', '1h': '1 小时', '24h': '24 小时', '7d': '7 天' }
+const ranges = {
+  '15m': '15 分钟',
+  '30m': '30 分钟',
+  '1h': '1 小时',
+  '6h': '6 小时',
+  '24h': '24 小时',
+  '7d': '7 天'
+}
 const metrics: Record<string, [string, string]> = {
   cpu: ['系统 CPU', '%'],
   processCpu: ['进程 CPU', '%'],
@@ -64,7 +71,7 @@ const metrics: Record<string, [string, string]> = {
   redisClients: ['Redis 客户端', ''],
   redisHitRate: ['Redis 命中率', '%']
 }
-const range = ref('15m')
+const range = ref(props.initialRange || '15m')
 const series = shallowRef<OpsSeries>()
 const error = ref(false)
 let version = 0
@@ -182,6 +189,11 @@ const options = computed<EChartsOption>(() => ({
 }
 .trend-tools {
   margin: 14px 0 6px;
+  :deep(.el-radio-group) {
+    max-width: 100%;
+    flex-wrap: wrap;
+    row-gap: 5px;
+  }
 }
 .foot {
   justify-content: flex-start;

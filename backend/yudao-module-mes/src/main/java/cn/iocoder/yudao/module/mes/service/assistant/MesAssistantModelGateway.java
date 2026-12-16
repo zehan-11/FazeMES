@@ -39,7 +39,7 @@ public class MesAssistantModelGateway {
                           double temperature, int maxTokens, boolean enabled, int contextTokens) {}
     record Target(URI uri, InetAddress address, int port) {}
 
-    public enum Purpose { KNOWLEDGE_CHAT, BUSINESS_INSIGHT, MODEL_CONNECTION_TEST, KNOWLEDGE_EMBEDDING, EMBEDDING_CONNECTION_TEST, JEV_TRIAGE, JEV_CONNECTION_TEST }
+    public enum Purpose { KNOWLEDGE_CHAT, BUSINESS_INSIGHT, MODEL_CONNECTION_TEST, KNOWLEDGE_EMBEDDING, EMBEDDING_CONNECTION_TEST, JEV_TRIAGE, JEV_CONNECTION_TEST, OPS_DIAGNOSIS }
     @Autowired
     public MesAssistantModelGateway(JdbcTemplate jdbc, ObjectMapper json, MesAssistantSecretStore secrets) {
         this(jdbc,json,secrets,"https://api.typesafe.ai/v1",75_000);
@@ -249,6 +249,31 @@ public class MesAssistantModelGateway {
         catch (Exception exception) { throw MesAssistantErrors.model("模型连接失败或响应格式不兼容，请检查管理员配置和服务状态"); }
     }
 
+    public record LocalDecision(String model, String output, int inputTokens, int outputTokens) {}
+
+    /** An isolated local model. Never inherit the business assistant's URL, credentials or proxy. */
+    public LocalDecision diagnoseOps(List<Map<String, String>> messages, Map<String, Object> schema) {
+        noTransaction();
+        String model = "qwen2.5:0.5b";
+        Target target = validateTarget("http://127.0.0.1:11586");
+        var bounded = boundedMessages(messages, 7000);
+        var payload = Map.of("model", model, "messages", bounded, "stream", false, "format", schema,
+                "options", Map.of("temperature", 0, "num_predict", 160, "num_ctx", 4096));
+        try {
+            byte[] bytes = invoke(Purpose.OPS_DIAGNOSIS, "CHAT", "ollama", model, tokenUpperBound(bounded),
+                    160, target, "/api/chat", json.writeValueAsBytes(payload), "");
+            var data = json.readTree(bytes);
+            if (!data.path("done").asBoolean() || !model.equals(data.path("model").asText())
+                    || data.path("eval_count").asInt() <= 0 || "length".equals(data.path("done_reason").asText())) {
+                throw new IllegalArgumentException("Incomplete decision");
+            }
+            return new LocalDecision(model, data.path("message").path("content").asText(),
+                    data.path("prompt_eval_count").asInt(), data.path("eval_count").asInt());
+        } catch (Exception ignored) {
+            throw MesAssistantErrors.model("本地运维模型暂不可用");
+        }
+    }
+
     /** Fixed server configuration; callers cannot submit a URL, key or price to the transport. */
     public byte[] evaluateJev(Purpose purpose,byte[] body){
         noTransaction();if(purpose==null||!Set.of(Purpose.JEV_TRIAGE,Purpose.JEV_CONNECTION_TEST).contains(purpose)||body==null||body.length>128*1024)throw MesAssistantErrors.invalid("Jev调用参数无效");long tenant=TenantContextHolder.getRequiredTenantId();
@@ -259,8 +284,9 @@ public class MesAssistantModelGateway {
     private static void noTransaction(){if(TransactionSynchronizationManager.isActualTransactionActive())throw MesAssistantErrors.model("模型调用前必须完成业务事务，请刷新后重试或联系管理员");}
     private byte[] invoke(Purpose purpose,String channel,String provider,String model,int inputUpper,int outputLimit,Target target,String path,byte[] body,String key){
         try {
-            InetSocketAddress proxy="JEV".equals(channel)?(jevProxySettings==null?null:jevProxySettings.resolve(target.uri())):(modelNetwork==null?null:modelNetwork.proxyFor(target.uri()));
-            Response response=post(target,path,body,key,totalDeadlineMs,proxy);
+            boolean localOps = purpose == Purpose.OPS_DIAGNOSIS;
+            InetSocketAddress proxy=localOps ? null : "JEV".equals(channel)?(jevProxySettings==null?null:jevProxySettings.resolve(target.uri())):(modelNetwork==null?null:modelNetwork.proxyFor(target.uri()));
+            Response response=post(target,path,body,key,localOps ? Math.min(20_000, totalDeadlineMs) : totalDeadlineMs,proxy);
             if("JEV".equals(channel)&&response.status==451)throw MesAssistantErrors.model("TypeSafe官方Jev拒绝当前网络地区访问（HTTP 451）。更换密钥或模型名无法解除地区限制，请使用服务商支持的接入地区或其他可直连的异常分流模型。");
             if(response.status!=200)throw MesAssistantErrors.model("模型服务返回HTTP "+response.status+"，请检查连接配置");
             JsonNode parsed=json.readTree(response.body);

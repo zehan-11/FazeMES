@@ -284,7 +284,10 @@ import {
 } from '@/api/infra/ops'
 import { formatDate } from '@/utils/formatTime'
 import { ElMessage } from 'element-plus'
-const props = defineProps<{ initialTrace?: string }>()
+const props = defineProps<{
+  initialTrace?: string
+  filter?: { category: string; from: number; to: number }
+}>()
 const categories: Record<string, string> = {
   '': '全部日志',
   application: '运行',
@@ -430,6 +433,10 @@ onMounted(() => {
   if (props.initialTrace) {
     advanced.value = true
     draft.value.traceId = props.initialTrace
+  } else if (props.filter) {
+    advanced.value = true
+    kind.value = props.filter.category
+    windowRange.value = [new Date(props.filter.from), new Date(props.filter.to)]
   }
   apply()
 })

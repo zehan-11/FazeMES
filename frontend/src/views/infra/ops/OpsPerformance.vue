@@ -3,6 +3,7 @@
     <div class="row tools">
       <el-radio-group v-model="range" size="small" aria-label="性能统计范围">
         <el-radio-button value="15m">15 分钟</el-radio-button>
+        <el-radio-button value="30m">30 分钟</el-radio-button>
         <el-radio-button value="1h">1 小时</el-radio-button>
         <el-radio-button value="6h">6 小时</el-radio-button>
       </el-radio-group>
@@ -180,13 +181,13 @@ import { formatDate } from '@/utils/formatTime'
 import { useAppStore } from '@/store/modules/app'
 import OpsBenchmark from './OpsBenchmark.vue'
 
-defineProps<{ canTrace: boolean }>()
+const props = defineProps<{ canTrace: boolean; initialRoute?: ApiRoute; initialRange?: string }>()
 const emit = defineEmits<{ trace: [id: string] }>()
 const app = useAppStore()
 const view = shallowRef<PerformanceView>()
 const stats = computed(() => view.value?.summary)
-const selected = ref<ApiRoute>()
-const range = ref('15m')
+const selected = ref<ApiRoute | undefined>(props.initialRoute)
+const range = ref(props.initialRange || '15m')
 const filter = ref('')
 const error = ref(false)
 const loading = ref(false)
