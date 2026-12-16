@@ -167,11 +167,68 @@ def ensure_issue(api, order_id, code, quantity, when, report):
     return issue_id
 
 
-def ensure_feedback(api, order_id, task_id, process, code, quantity, user_id, when, report):
+def ensure_receipt(api, order_id, code, quantity, when, report):
+    """Move this run's finished product out of WIP before closing the order."""
+    path = "/mes/wm/product-receipt"
+    receipt = api.exact_code(path, code)
+    if receipt is None:
+        receipt_id = api.post(path + "/create", {
+            "code": code, "name": "本地验收成品入库", "workOrderId": order_id,
+            "receiptDate": when.isoformat(timespec="seconds"),
+        })
+        receipt = api.get(path + "/get", id=receipt_id)
+    rid = receipt["id"]
+    require(receipt["workOrderId"] == order_id, "Receipt belongs to another work order")
+    lines = api.page(path + "-line", receiptId=rid)
+    if receipt["status"] == 0 and not lines:
+        stocks = api.page("/mes/wm/material-stock", workOrderId=order_id, itemId=900103, warehouseId=900002)
+        source = next((row for row in stocks if row["workOrderId"] == order_id
+                       and dec(row["quantity"]) == quantity), None)
+        require(source is not None, "Expected a matching finished batch in this order's WIP")
+        api.post(path + "-line/create", {
+            "receiptId": rid, "itemId": 900103, "materialStockId": source["id"], "quantity": quantity,
+            "batchId": source.get("batchId"), "batchCode": source.get("batchCode"),
+        })
+        lines = api.page(path + "-line", receiptId=rid)
+    require(len(lines) == 1 and lines[0]["receiptId"] == rid and lines[0]["itemId"] == 900103
+            and dec(lines[0]["quantity"]) == quantity, "Unexpected receipt item or quantity")
+    if receipt["status"] == 0:
+        api.put(path + "/submit", id=rid)
+        receipt["status"] = 2
+    if receipt["status"] == 2:
+        line = lines[0]["id"]
+        details = api.get(path + "-detail/list-by-line", lineId=line)
+        if not details:
+            api.post(path + "-detail/create", {
+                "receiptId": rid, "lineId": line, "itemId": 900103, "quantity": quantity,
+                "warehouseId": 900001, "locationId": 900001, "areaId": 900001,
+            })
+        else:
+            require(len(details) == 1 and dec(details[0]["quantity"]) == quantity,
+                    "Existing putaway does not match this run")
+        api.put(path + "/stock", id=rid)
+        receipt["status"] = 3
+    if receipt["status"] == 3:
+        before = stock_snapshot(api)
+        api.put(path + "/finish", id=rid)
+        verify_delta(before, stock_snapshot(api), {"wip_product": -quantity, "physical_product": quantity},
+                     "finished_product_receipt", report)
+    require(api.get(path + "/get", id=rid)["status"] == 4, "Product receipt did not finish")
+    return rid
+
+
+def ensure_feedback(api, order_id, task_id, process, code, quantity, user_id, when, report, source_id=None):
     path = "/mes/pro/feedback"
     feedback = api.exact_code(path, code)
     if feedback is None:
+        sources = []
+        if source_id is not None:
+            options = api.get(path + "/source-options", taskId=task_id)["options"]
+            require(any(row["id"] == source_id and dec(row["available"]) >= quantity for row in options),
+                    "Previous feedback is missing or has insufficient available quantity")
+            sources.append({"sourceFeedbackId": source_id, "quantity": str(quantity)})
         feedback_id = api.post(path + "/create", {
+            "sources": sources,
             "code": code, "type": 1, "workstationId": process, "routeId": 900001,
             "processId": process, "workOrderId": order_id, "taskId": task_id, "itemId": 900103,
             "scheduledQuantity": quantity, "feedbackQuantity": quantity, "qualifiedQuantity": quantity,
@@ -238,9 +295,12 @@ def run(args, report):
     report["checks"].append({"check": "work_order_scheduled_quantity", "passed": True,
                               "quantityScheduled": scheduled["quantityScheduled"]})
     report["issueId"] = ensure_issue(api, order_id, "VERIFY-IS-" + args.run_id, quantity, when, report)
-    report["feedbackIds"] = [ensure_feedback(api, order_id, task_id, process,
-        "VERIFY-FB" + str(index + 1) + "-" + args.run_id, quantity, user_id, when, report)
-        for index, (task_id, process) in enumerate(zip(task_ids, (900001, 900002)))]
+    report["feedbackIds"] = []
+    previous = None
+    for index, (task_id, process) in enumerate(zip(task_ids, (900001, 900002))):
+        previous = ensure_feedback(api, order_id, task_id, process,
+            "VERIFY-FB" + str(index + 1) + "-" + args.run_id, quantity, user_id, when, report, previous)
+        report["feedbackIds"].append(previous)
     order = api.get(order_path + "/get", id=order_id)
     require(dec(order["quantityProduced"]) == quantity, "Work order produced quantity was not updated exactly once")
     cutting = api.get("/mes/pro/task/get", id=task_ids[0])
@@ -259,6 +319,7 @@ def run(args, report):
     require(all(dec(row.get("progress")) == 1 for row in gantt), "Gantt progress must be 100% for all three rows")
     report["checks"].append({"check": "gantt_schedule", "passed": True, "rows": len(gantt)})
     if order["status"] == 1:
+        report["receiptId"] = ensure_receipt(api, order_id, "VERIFY-RC-" + args.run_id, quantity, when, report)
         api.put(order_path + "/finish", id=order_id)
     order = api.get(order_path + "/get", id=order_id)
     require(order["status"] == 2, "Work order did not finish")
@@ -290,6 +351,7 @@ def main():
         report["result"] = "failed"
         report["error"] = str(error)
     result = json.dumps(report, ensure_ascii=False, indent=2, default=str)
+    Path(args.output).parent.mkdir(parents=True, exist_ok=True)
     Path(args.output).write_text(result + "\n", encoding="utf-8")
     print(result)
     return 0 if report["result"] == "passed" else 1
