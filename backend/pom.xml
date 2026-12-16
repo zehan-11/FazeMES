@@ -24,6 +24,8 @@
 <!--        <module>yudao-module-crm</module>-->
 <!--        <module>yudao-module-erp</module>-->
 <!--        <module>yudao-module-iot</module>-->
+        <module>fazemes-statistics-api</module>
+        <module>fazemes-statistics-service</module>
         <module>yudao-module-mes</module>
 <!--        <module>yudao-module-wms</module>-->
 <!--        <module>yudao-module-hrm</module>-->

@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.workorder;
 
+import cn.iocoder.yudao.module.mes.service.event.ProductionOutbox;
+import org.springframework.beans.factory.annotation.Autowired;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ObjUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
@@ -41,6 +43,9 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.*;
 @Service
 @Validated
 public class MesProWorkOrderServiceImpl implements MesProWorkOrderService {
+
+    @Autowired(required = false)
+    private ProductionOutbox outbox;
 
     @Resource
     private MesProWorkOrderMapper workOrderMapper;
@@ -233,6 +238,7 @@ public class MesProWorkOrderServiceImpl implements MesProWorkOrderService {
         workOrderMapper.updateById(new MesProWorkOrderDO().setId(id)
                 .setStatus(MesProWorkOrderStatusEnum.FINISHED.getStatus())
                 .setFinishDate(LocalDateTime.now()));
+        if (outbox != null) outbox.finished(workOrder);
     }
 
     @Override

@@ -43,6 +43,7 @@ import static org.mockito.Mockito.*;
 @Import(MesProFeedbackServiceImpl.class)
 public class MesProFeedbackServiceImplTest extends BaseDbUnitTest {
 
+    @MockitoBean private cn.iocoder.yudao.module.mes.service.event.ProductionOutbox outbox;
     @MockitoBean private MesProFeedbackFlowService flowService;
 
     @Resource
@@ -114,6 +115,8 @@ public class MesProFeedbackServiceImplTest extends BaseDbUnitTest {
         feedbackService.updateProFeedbackWhenIpqcFinish(feedback.getId(), sourceLineId,
                 qualifiedQty, unqualifiedQty, laborScrapQty, materialScrapQty, otherScrapQty);
 
+        verify(outbox).completed(argThat(row -> row.getId().equals(feedback.getId())
+                && row.getQualifiedQuantity().compareTo(qualifiedQty) == 0));
         // 断言 1：调用了 splitPendingAndFinishProduce
         verify(productProduceService).splitPendingAndFinishProduce(
                 eq(feedback.getId()), eq(sourceLineId), eq(qualifiedQty), eq(unqualifiedQty));
@@ -263,6 +266,7 @@ public class MesProFeedbackServiceImplTest extends BaseDbUnitTest {
 
         // 断言 1：返回 true（已完成）
         assertTrue(result);
+        verify(outbox).completed(argThat(row -> row.getId().equals(feedback.getId())));
 
         // 断言 2：状态为已完成，uncheckQuantity 清零
         MesProFeedbackDO updated = feedbackMapper.selectById(feedback.getId());
@@ -310,6 +314,7 @@ public class MesProFeedbackServiceImplTest extends BaseDbUnitTest {
 
         // 断言 1：返回 false（待检验）
         assertFalse(result);
+        verifyNoInteractions(outbox);
 
         // 断言 2：状态为待检验
         MesProFeedbackDO updated = feedbackMapper.selectById(feedback.getId());
@@ -356,6 +361,7 @@ public class MesProFeedbackServiceImplTest extends BaseDbUnitTest {
 
         // 断言 1：返回 true（已完成）
         assertTrue(result);
+        verify(outbox).completed(argThat(row -> row.getId().equals(feedback.getId())));
 
         // 断言 2：状态为已完成
         MesProFeedbackDO updated = feedbackMapper.selectById(feedback.getId());

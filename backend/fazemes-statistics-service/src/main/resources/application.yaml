@@ -1,0 +1,27 @@
+server:
+  port: 18081
+spring:
+  webservices:
+    path: /ws
+  application:
+    name: fazemes-statistics
+  datasource:
+    hikari:
+      connection-timeout: 2000
+  rabbitmq:
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+    listener:
+      simple:
+        concurrency: 2
+        prefetch: 4
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 1s
+          multiplier: 2
+statistics:
+  mes-url: http://127.0.0.1:48080/admin-api

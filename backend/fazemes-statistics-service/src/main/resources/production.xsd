@@ -1,0 +1,38 @@
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:p="urn:fazemes:production:v1"
+           targetNamespace="urn:fazemes:production:v1" elementFormDefault="qualified">
+  <xs:complexType name="OrderQuery">
+    <xs:sequence><xs:element name="id" type="xs:long"/></xs:sequence>
+  </xs:complexType>
+  <xs:element name="GetWorkOrderProgressRequest" type="p:OrderQuery"/>
+  <xs:element name="GetQualityWarningRequest" type="p:OrderQuery"/>
+  <xs:element name="GetProductionSummaryRequest">
+    <xs:complexType><xs:sequence>
+      <xs:element name="date" type="xs:date"/>
+      <xs:element name="workshopId" type="xs:long" minOccurs="0"/>
+      <xs:element name="workstationId" type="xs:long" minOccurs="0"/>
+    </xs:sequence></xs:complexType>
+  </xs:element>
+  <xs:element name="GetWorkOrderProgressResponse">
+    <xs:complexType><xs:sequence>
+      <xs:element name="id" type="xs:long"/>
+      <xs:element name="code" type="xs:string"/>
+      <xs:element name="quantity" type="xs:decimal"/>
+      <xs:element name="quantityProduced" type="xs:decimal"/>
+      <xs:element name="unitMeasureName" type="xs:string"/>
+      <xs:element name="percent" type="xs:decimal" minOccurs="0"/>
+    </xs:sequence></xs:complexType>
+  </xs:element>
+  <xs:element name="GetQualityWarningResponse">
+    <xs:complexType><xs:sequence>
+      <xs:element name="warning" type="xs:string" minOccurs="0" maxOccurs="50"/>
+    </xs:sequence></xs:complexType>
+  </xs:element>
+  <xs:element name="GetProductionSummaryResponse">
+    <xs:complexType><xs:sequence>
+      <xs:element name="produced" type="xs:decimal"/>
+      <xs:element name="qualified" type="xs:decimal"/>
+      <xs:element name="rejected" type="xs:decimal"/>
+      <xs:element name="feedbackCount" type="xs:long"/>
+    </xs:sequence></xs:complexType>
+  </xs:element>
+</xs:schema>
