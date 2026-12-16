@@ -22,19 +22,25 @@ def snapshot(module):
 
     # Export the existing index without changing it. Overlay working edits and new, non-ignored sources.
     index = git("ls-files", "--stage")
-    digest = hashlib.sha256(index)
+    entries = {row.split(b"\t", 1)[1]: row for row in index.split(b"\0") if row}
     dirty = set((git("diff-files", "--name-only") + git("ls-files", "--others", "--exclude-standard")).split(b"\0"))
     dirty.discard(b"")
     overlay = {}
     for raw in sorted(dirty):
         name = raw.decode("utf-8")
         path = ROOT / name
-        digest.update(raw + b"\0")
         if path.exists():
             if not path.is_file() or not path.resolve().is_relative_to(ROOT / module):
                 raise RuntimeError(f"Invalid build input: {name}")
             overlay[name] = path.read_bytes()
-            digest.update(hashlib.sha256(overlay[name]).digest())
+            # Use the same source identity before and after staging a working edit.
+            blob = subprocess.check_output(["git", "hash-object", "--path=" + name, "--stdin"],
+                                           cwd=ROOT, input=overlay[name]).strip()
+            mode = entries[raw].split(b" ", 1)[0] if raw in entries else b"100644"
+            entries[raw] = mode + b" " + blob + b" 0\t" + raw
+        else:
+            entries.pop(raw, None)
+    digest = hashlib.sha256(b"".join(entries[name] + b"\0" for name in sorted(entries)))
     target = LAB / "src" / digest.hexdigest()[:12] / module
     if not (target.parent / "copied").is_file():
         target.mkdir(parents=True, exist_ok=True)
@@ -60,7 +66,7 @@ def backend():
         with log.open("wb") as out:
             subprocess.run([str(mvn) if mvn.exists() else "mvn.cmd", "-B", "-ntp", "-o", "-s",
                             ROOT / "deploy/maven-local-settings.xml", "-pl", "yudao-server", "-am",
-                            "package", "-DskipTests"], cwd=src, stdout=out, stderr=subprocess.STDOUT, check=True)
+                            "package", "-DskipTests", "-T", "2"], cwd=src, stdout=out, stderr=subprocess.STDOUT, check=True)
         if not jar.is_file():
             raise RuntimeError(f"Missing packaged backend, check {log}")
         (src.parent / "built").touch()

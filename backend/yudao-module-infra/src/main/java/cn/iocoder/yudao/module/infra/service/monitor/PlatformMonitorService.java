@@ -12,6 +12,15 @@ import java.util.*;
 @Service
 public class PlatformMonitorService {
     public ServerMonitorRespVO server() {
+        return server(disks());
+    }
+    public List<ServerMonitorRespVO.Disk> disks() {
+        List<ServerMonitorRespVO.Disk> disks=new ArrayList<>();
+        for(File root:File.listRoots()) if(root.getTotalSpace()>0)
+            disks.add(new ServerMonitorRespVO.Disk(root.getAbsolutePath(),root.getTotalSpace(),root.getUsableSpace()));
+        return List.copyOf(disks);
+    }
+    public ServerMonitorRespVO server(List<ServerMonitorRespVO.Disk> disks) {
         RuntimeMXBean runtime=ManagementFactory.getRuntimeMXBean();
         var memory=ManagementFactory.getMemoryMXBean();var threads=ManagementFactory.getThreadMXBean();
         var os=ManagementFactory.getOperatingSystemMXBean();
@@ -24,9 +33,6 @@ public class PlatformMonitorService {
         for(var gc:ManagementFactory.getGarbageCollectorMXBeans()) {
             gcCount+=Math.max(0,gc.getCollectionCount());gcMillis+=Math.max(0,gc.getCollectionTime());
         }
-        List<ServerMonitorRespVO.Disk> disks=new ArrayList<>();
-        for(File root:File.listRoots()) if(root.getTotalSpace()>0)
-            disks.add(new ServerMonitorRespVO.Disk(root.getAbsolutePath(),root.getTotalSpace(),root.getUsableSpace()));
         var heap=memory.getHeapMemoryUsage();
         return new ServerMonitorRespVO(System.currentTimeMillis(),runtime.getStartTime(),runtime.getUptime(),
             System.getProperty("java.version"),System.getProperty("java.vm.name"),os.getName(),os.getArch(),os.getAvailableProcessors(),

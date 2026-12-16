@@ -92,7 +92,14 @@ def sql(script, label="check"):
     cmd = ["mysql.exe", f"--defaults-file={LAB / 'root.ini'}", "--protocol=tcp", "--host=127.0.0.1",
            f"--port={PORT}", "--user=root", "--batch", "--skip-column-names", "--raw", SCHEMA]
     with (LAB / "logs/database.log").open("ab") as log:
-        result = subprocess.run(cmd, input=script.encode("utf-8"), stdout=subprocess.PIPE, stderr=log)
+        data = (script + "\n").encode("utf-8")
+        result = subprocess.run(cmd, input=data, stdout=subprocess.PIPE, stderr=log)
+        # Some Windows clients exit successfully with an empty pipe. Only retry a
+        # single read, never an initialization script or a migration.
+        statement = script.strip().removesuffix(";")
+        if (result.returncode == 0 and not result.stdout.strip()
+                and statement.startswith("SELECT ") and ";" not in statement):
+            result = subprocess.run(cmd, input=data, stdout=subprocess.PIPE, stderr=log)
     if result.returncode:
         raise RuntimeError(f"MySQL failure in {label}, see .runtime/ops/logs/database.log")
     return result.stdout.decode("utf-8").strip()
@@ -156,7 +163,7 @@ def migrate():
     check_instance()
     if not (LAB / "initialized").exists():
         raise RuntimeError("Incomplete initialization. Check database.log before restarting.")
-    for name in ("schema.sql", "menu.sql"):
+    for name in ("schema.sql", "menu.sql", "services.sql"):
         sql((HERE / name).read_text(encoding="utf-8"), name)
     # Only the new lab's restricted observer gets these explicit grants. No existing roles are changed.
     sql("""INSERT INTO system_role_menu (tenant_id,role_id,menu_id,creator,updater)
@@ -175,5 +182,7 @@ if __name__ == "__main__":
     task = sys.argv[1]
     if task == "build":
         print(json.dumps({"backend": str(backend()), "frontend": str(frontend())}))
+    elif task in ("backend", "frontend"):
+        print(backend() if task == "backend" else frontend())
     elif task != "setup":
         {"prepare": prepare, "bootstrap": bootstrap, "check": check_instance, "migrate": migrate}[task]()

@@ -10,6 +10,70 @@ const target = origin + '/infra/ops'
 const accounts = JSON.parse(fs.readFileSync(path.join(lab, 'accounts.local.json'), 'utf8'))
 const api = '/admin-api/infra/ops/bootstrap'
 
+async function monitor(page, home, name) {
+  await home.locator('.trend canvas').first().waitFor()
+  assert.equal(await home.locator('.reading').count(), 4)
+  assert.equal(await home.locator('.service-line').count(), 4)
+  await home.getByText(/未接入.*Nginx.*RabbitMQ/).waitFor()
+  const shot = (suffix) => page.screenshot({ path: path.join(lab, name + suffix + '.png'), animations: 'disabled' })
+  await shot('')
+  if (name === 'opsadmin') {
+    await page.getByRole('button', { name: '切换到浅色主题' }).click()
+    await page.locator('html.light .ops-home').waitFor()
+    await shot('-light')
+    await page.getByRole('button', { name: '切换到深蓝主题' }).click()
+    await page.locator('html.dark .ops-home').waitFor()
+    const toggle = home.locator('.el-switch')
+    await toggle.click()
+    await home.getByText(/自动刷新已暂停/).waitFor()
+    const stamp = home.locator('header p')
+    const paused = await stamp.innerText()
+    // Wait longer than the polling period to distinguish pause from a UI-only toggle.
+    await page.waitForTimeout(5300)
+    assert.equal(await stamp.innerText(), paused)
+    const history = (metric, range) => page.waitForResponse((res) => {
+      const url = new URL(res.url())
+      return url.pathname.endsWith('/infra/ops/history') && url.searchParams.get('metric') === metric &&
+        url.searchParams.get('range') === range
+    })
+    const memory = history('memory', '15m')
+    await home.getByRole('button', { name: '查看物理内存历史趋势' }).click()
+    assert.equal((await (await memory).json()).data.metric, 'memory')
+    for (const [label, range] of [['1 小时', '1h'], ['24 小时', '24h'], ['7 天', '7d']]) {
+      const pending = history('memory', range)
+      await home.getByText(label, { exact: true }).click()
+      const series = (await (await pending).json()).data
+      assert.ok(series.range === range && series.points.length > 0)
+    }
+    await toggle.click()
+    await home.getByText(/自动刷新已暂停/).waitFor({ state: 'hidden' })
+    await page.waitForFunction((previous) => {
+      const text = document.querySelector('.ops-home header p')?.innerText
+      return text && text !== previous
+    }, paused)
+    await home.getByText('查看详情').click()
+    await home.locator('.el-table__body tr').first().waitFor()
+    if (process.argv.includes('--recovered')) {
+      const backend = home.locator('.service-line').filter({ hasText: 'MES 后端' })
+      await backend.locator('span.UP').waitFor()
+      assert.ok(await backend.locator('.strip .DOWN').count() > 0, 'no recent backend outage')
+      await backend.getByText(/最近异常/).waitFor()
+    }
+    await shot('-services')
+    await home.getByText('只看异常').click()
+    if (process.argv.includes('--recovered')) {
+      const failedRows = home.locator('.el-table__body tr').filter({ hasText: 'MES 后端' })
+      await failedRows.first().waitFor()
+      assert.equal(await failedRows.filter({ hasText: '正常' }).count(), 0)
+    }
+    await home.getByRole('tab', { name: '数据库与缓存' }).click()
+    await home.getByText('SQL 执行统计').first().waitFor()
+    await home.locator('.el-table__body tr').first().waitFor()
+    await shot('-database')
+  }
+  await home.getByRole('tab', { name: '环境与权限' }).click()
+}
+
 async function check(browser, name, count) {
   const context = await browser.newContext({
     viewport: { width: 1440, height: 920 },
@@ -53,6 +117,7 @@ async function check(browser, name, count) {
     }
     await page.waitForURL(target)
     if (count) {
+      await monitor(page, home, name)
       await home.getByText('4 / 4 项通过').waitFor()
       assert.equal(await home.locator('.permission').count(), count)
       assert.equal(await home.locator('.check').count(), 4)
@@ -61,17 +126,12 @@ async function check(browser, name, count) {
       const checked = page.waitForResponse((r) => new URL(r.url()).pathname === api)
       await home.getByRole('button', { name: '重新检查' }).click()
       assert.equal((await (await checked).json()).code, 0)
-      await home.locator('.el-button:not(.is-loading)').waitFor()
-      await page.screenshot({ path: path.join(lab, name + '.png'), animations: 'disabled' })
-      if (name === 'opsadmin') {
-        await page.getByRole('button', { name: '切换到浅色主题' }).click()
-        await page.locator('html.light .ops-home').waitFor()
-        await page.screenshot({ path: path.join(lab, 'opsadmin-light.png'), animations: 'disabled' })
-        await page.getByRole('button', { name: '切换到深蓝主题' }).click()
-        await page.locator('html.dark .ops-home').waitFor()
-      }
+      await home.locator('.ops-access .el-button:not(.is-loading)').waitFor()
       await page.setViewportSize({ width: 390, height: 844 })
       await home.getByText('4 / 4 项通过').waitFor()
+      assert.equal(await home.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), true, 'mobile access overflow')
+      await home.getByRole('tab', { name: '运行概览' }).click()
+      await home.locator('.trend canvas').first().waitFor()
       assert.equal(await home.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), true, 'mobile panel overflow')
       await page.screenshot({ path: path.join(lab, name + '-mobile.png'), animations: 'disabled', fullPage: true })
       assert.ok(codes.length >= 2 && codes.every((code) => code === 200))

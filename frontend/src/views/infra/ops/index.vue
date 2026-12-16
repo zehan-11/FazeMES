@@ -1,256 +1,423 @@
 <template>
-  <div class="ops-home" :aria-busy="loading">
-    <header class="ops-header">
+  <main class="ops-home">
+    <header class="row">
       <div>
         <h1>智能运维中心</h1>
-        <p v-if="status">{{ status.instanceId }} · 上次检查 {{ formatDate(status.checkedAt) }}</p>
-        <p v-else>{{ loading ? '正在读取当前实例的配置' : '当前实例暂无检查结果' }}</p>
+        <p class="muted"
+          >{{ overview?.instanceId || '当前实例' }} ·
+          {{ sample ? '最后采样 ' + formatDate(sample.sampledAt) : '等待读取运行数据' }}</p
+        >
       </div>
-      <el-button type="primary" :loading="loading" @click="refresh">
-        <Icon v-if="!loading" icon="ep:refresh" class="mr-6px" />重新检查
-      </el-button>
+      <div v-if="tab !== 'access'" class="row actions">
+        <el-switch v-model="automatic" active-text="每 5 秒刷新" aria-label="自动刷新" />
+        <el-button :loading="manual" @click="refresh(true)"
+          ><Icon v-if="!manual" icon="ep:refresh" class="mr-6px" />刷新</el-button
+        >
+      </div>
     </header>
-    <el-alert
-      v-if="failed"
-      type="error"
-      show-icon
-      :closable="false"
-      title="检查失败，请核对登录状态和服务连接后重试。"
-    />
-    <el-skeleton v-else-if="!status" :rows="6" animated />
-    <div v-else class="ops-columns">
-      <section class="panel" aria-labelledby="dependencies">
-        <div class="panel-heading">
-          <h2 id="dependencies">基础环境</h2>
-          <span class="summary" role="status">{{ passed }} / {{ checks.length }} 项通过</span>
-        </div>
-        <ul>
-          <li v-for="item in checks" :key="item.title" class="check">
-            <span class="symbol"><Icon :icon="item.icon" :size="21" /></span>
-            <div class="detail">
-              <strong>{{ item.title }}</strong>
-              <p>{{ item.description }}</p>
-            </div>
-            <el-tag :type="item.ok ? 'success' : 'warning'" effect="light" round>
-              {{ item.ok ? '通过' : '待检查' }}
-            </el-tag>
-          </li>
-        </ul>
-      </section>
-      <section class="panel" aria-labelledby="permissions">
-        <div class="panel-heading">
-          <h2 id="permissions">当前账号权限</h2>
-          <span class="summary">已授权 {{ permissions.length }} 项</span>
-        </div>
-        <ul>
-          <li v-for="entry in permissions" :key="entry.key" class="permission">
-            <Icon icon="ep:circle-check" :size="18" />
-            <span>{{ entry.label }}</span>
-            <code>{{ entry.key }}</code>
-          </li>
-        </ul>
-        <p class="note">仅列出当前账号持有的权限。实际可用功能以已上线的页面为准。</p>
-      </section>
-    </div>
-  </div>
+    <el-tabs v-model="tab" class="navigation">
+      <el-tab-pane v-for="(label, key) in tabs" :key="key" :label="label" :name="key" />
+    </el-tabs>
+    <OpsAccess v-if="tab === 'access'" />
+    <template v-else>
+      <el-alert
+        v-if="warning"
+        :type="failed ? 'error' : 'warning'"
+        :title="warning"
+        show-icon
+        :closable="false"
+      />
+      <el-skeleton v-if="!overview && !failed" animated :rows="8" />
+      <OpsServices
+        v-if="tab === 'services' && overview"
+        :services="overview.services"
+        :fresh="fresh"
+      />
+      <template v-else-if="sample && overview">
+        <OpsDatabase v-if="tab === 'database'" :sample="sample" />
+        <template v-else>
+          <div class="cards">
+            <button
+              v-for="card in cards"
+              :key="card.key"
+              type="button"
+              class="panel reading"
+              :aria-pressed="metric === card.key"
+              :aria-label="'查看' + card.name + '历史趋势'"
+              @click="metric = card.key"
+            >
+              <span class="row"
+                ><span>{{ card.name }}</span
+                ><Icon :icon="card.icon" :size="19"
+              /></span>
+              <strong>{{ percent(sample.metrics[card.key]) }}</strong>
+              <span class="bar"
+                ><i
+                  v-if="sample.metrics[card.key] != null"
+                  :style="{ width: percent(sample.metrics[card.key]) }"
+                ></i
+              ></span>
+              <span class="muted">{{ card.extra }}</span>
+            </button>
+          </div>
+          <div class="overview-grid">
+            <OpsTrend v-model="metric" :refresh-at="overview.now" />
+            <OpsServices
+              :services="overview.services"
+              compact
+              :fresh="fresh"
+              @details="tab = 'services'"
+            />
+            <section class="panel">
+              <div class="row"
+                ><h2>JVM 与线程</h2
+                ><span class="muted"
+                  >Java {{ sample.server.javaVersion }} · 已运行
+                  {{ duration(sample.server.uptimeMillis) }}</span
+                ></div
+              >
+              <dl>
+                <div v-for="(value, label) in jvm" :key="label"
+                  ><dt>{{ label }}</dt
+                  ><dd>{{ value ?? '—' }}</dd></div
+                >
+              </dl>
+              <p class="muted"
+                >{{ sample.server.jvmName }} · {{ sample.server.osName }}
+                {{ sample.server.osArch }}</p
+              >
+            </section>
+            <section class="panel disks">
+              <div class="row"
+                ><h2>磁盘空间</h2
+                ><span class="muted">{{
+                  sample.diskAt ? formatDate(sample.diskAt, 'HH:mm:ss') + ' 采集' : '待采集'
+                }}</span></div
+              >
+              <div v-for="disk in sample.server.disks" :key="disk.root" class="disk">
+                <div class="row"
+                  ><b>{{ disk.root }}</b
+                  ><span>{{ percent(diskUsage(disk)) }}</span></div
+                >
+                <span class="bar"
+                  ><i
+                    v-if="diskUsage(disk) != null"
+                    :style="{ width: percent(diskUsage(disk)) }"
+                  ></i
+                ></span>
+                <span class="muted">可用 {{ bytes(disk.usable) }} / {{ bytes(disk.total) }}</span>
+              </div>
+            </section>
+          </div>
+        </template>
+      </template>
+    </template>
+  </main>
 </template>
 
 <script setup lang="ts">
-import { getOpsBootstrap, type OpsBootstrap } from '@/api/infra/ops'
+import { getOpsOverview, type OpsOverview } from '@/api/infra/ops'
 import { formatDate } from '@/utils/formatTime'
+import OpsAccess from './OpsAccess.vue'
+import OpsDatabase from './OpsDatabase.vue'
+import OpsServices from './OpsServices.vue'
+import OpsTrend from './OpsTrend.vue'
+import { bytes, duration, percent } from './format'
 
 defineOptions({ name: 'InfraOps' })
-const status = ref<OpsBootstrap>()
-const loading = ref(false)
-const failed = ref(false)
-const labels: Record<string, string> = {
-  'infra:ops:monitor': '查看监控',
-  'infra:ops:log': '查看日志',
-  'infra:ops:performance': '性能分析',
-  'infra:ops:alert': '查看与确认告警',
-  'infra:ops:rule': '配置告警规则',
-  'infra:ops:agent': '使用运维助手',
-  'infra:ops:report': '查看与导出报告'
+const tabs = {
+  overview: '运行概览',
+  database: '数据库与缓存',
+  services: '服务状态',
+  access: '环境与权限'
 }
-const permissions = computed(() =>
-  (status.value?.permissions || []).map((key) => ({ key, label: labels[key] || key }))
-)
-const checks = computed(() => {
-  const s = status.value
+const tab = ref('overview')
+const overview = shallowRef<OpsOverview>()
+const sample = computed(() => overview.value?.sample)
+const metric = ref('cpu')
+const automatic = ref(true)
+const failed = ref(false)
+const manual = ref(false)
+const fresh = computed(() => automatic.value && !failed.value)
+const sources: Record<string, string> = {
+  disk: '磁盘',
+  threads: '线程',
+  redis: 'Redis',
+  database: '连接池',
+  storage: '历史存储'
+}
+const warning = computed(() => {
+  if (failed.value) return '刷新失败，当前页面可能保留上一次的数据。请检查登录状态和服务连接。'
+  if (!automatic.value) return '自动刷新已暂停，页面保留上次读取的结果。'
+  if (!overview.value) return ''
+  if (!sample.value) return '采集器正在等待首个样本。'
+  if (overview.value.now - sample.value.sampledAt > 15000)
+    return '最近采样已超过 15 秒，请检查采集器状态。'
+  if (sample.value.unavailable.length)
+    return (
+      '暂时无法采集或写入 · ' +
+      sample.value.unavailable.map((key) => sources[key] || key).join('、')
+    )
+  return ''
+})
+const cards = computed(() => {
+  const s = sample.value
   if (!s) return []
+  const m = s.metrics
+  const host = s.server
   return [
-    { title: '运维接口', icon: 'ep:connection', ok: true, description: '当前实例已响应授权请求' },
     {
-      title: 'MySQL',
-      icon: 'ep:coin',
-      ok: s.databaseAvailable,
-      description: s.databaseAvailable ? '可读取当前数据库的表结构' : '无法读取数据库结构'
+      key: 'cpu',
+      name: '系统 CPU',
+      icon: 'ep:cpu',
+      extra: host.processors + ' 核 · 进程 ' + percent(m.processCpu)
     },
     {
-      title: 'Redis',
+      key: 'memory',
+      name: '物理内存',
+      icon: 'ep:monitor',
+      extra: '可用 ' + bytes(host.physicalMemoryFree) + ' / ' + bytes(host.physicalMemoryTotal)
+    },
+    {
+      key: 'heap',
+      name: 'JVM 堆内存',
       icon: 'ep:box',
-      ok: s.redisAvailable,
-      description: s.redisAvailable ? '已收到 PONG 响应' : '未收到有效响应'
+      extra: bytes(host.heapUsed) + ' / ' + bytes(host.heapMax)
     },
     {
-      title: '运维数据表',
-      icon: 'ep:grid',
-      ok: s.databaseAvailable && s.readyTables === s.expectedTables,
-      description: s.databaseAvailable
-        ? `已识别 ${s.readyTables} / ${s.expectedTables} 张表`
-        : '数据库不可用，暂时无法检查'
+      key: 'poolUsage',
+      name: '连接池使用率',
+      icon: 'ep:connection',
+      extra: '活跃 ' + (m.connections ?? '—') + ' · 等待 ' + (m.waiting ?? '—')
     }
   ]
 })
-const passed = computed(() => checks.value.filter((row) => row.ok).length)
-const refresh = async () => {
-  if (loading.value) return
-  loading.value = true
-  failed.value = false
+const jvm = computed(() => {
+  const snapshot = sample.value
+  if (!snapshot) return {}
+  const { metrics: m, server: s } = snapshot
+  return {
+    '活跃 / 峰值线程': s.liveThreads + ' / ' + s.peakThreads,
+    阻塞线程: m.blocked,
+    死锁线程: m.deadlocked,
+    '累计 GC': s.gcCount + ' 次',
+    'GC 总耗时': s.gcMillis + ' ms',
+    '本周期 GC':
+      m.gcDelta == null || m.gcTimeDelta == null
+        ? '—'
+        : m.gcDelta + ' 次 / ' + m.gcTimeDelta + ' ms',
+    已提交堆内存: bytes(s.heapCommitted),
+    非堆内存: bytes(s.nonHeapUsed),
+    已加载类: s.loadedClasses
+  }
+})
+const diskUsage = (d: { total: number; usable: number }) =>
+  d.total > 0 && d.usable >= 0 ? 100 * (1 - d.usable / d.total) : undefined
+let running = false
+let timer: number | undefined
+async function refresh(explicit = false) {
+  if (running || (!explicit && (!automatic.value || document.hidden || tab.value === 'access')))
+    return
+  running = true
+  manual.value = explicit
   try {
-    status.value = await getOpsBootstrap()
+    const data = await getOpsOverview()
+    if (explicit || automatic.value) overview.value = data
+    failed.value = false
   } catch {
-    status.value = undefined
     failed.value = true
   } finally {
-    loading.value = false
+    running = false
+    manual.value = false
   }
 }
-onMounted(refresh)
+const poll = () => {
+  void refresh()
+}
+const start = () => {
+  if (timer != null) return
+  document.addEventListener('visibilitychange', poll)
+  timer = window.setInterval(poll, 5000)
+  poll()
+}
+const stop = () => {
+  document.removeEventListener('visibilitychange', poll)
+  window.clearInterval(timer)
+  timer = undefined
+}
+watch([automatic, tab], poll)
+onMounted(start)
+onActivated(start)
+onDeactivated(stop)
+onBeforeUnmount(stop)
 </script>
 
 <style scoped lang="scss">
 .ops-home {
-  max-width: 1340px;
+  max-width: 1480px;
   margin: 0 auto;
-  padding: clamp(4px, 1.8vw, 24px);
+  padding: clamp(4px, 1.25vw, 18px);
   color: var(--el-text-color-primary);
-  h1,
-  h2,
-  p,
-  ul {
+  :deep(h1),
+  :deep(h2),
+  :deep(h3) {
     margin: 0;
+    font-weight: 600;
   }
   h1 {
     font-size: 24px;
-    font-weight: 650;
+    letter-spacing: 0.02em;
   }
-  h2 {
+  :deep(h2) {
     font-size: 17px;
-    font-weight: 600;
   }
-  p {
-    color: var(--el-text-color-regular);
-    font-size: 13px;
+  :deep(h3) {
+    font-size: 15px;
+  }
+  :deep(p) {
+    margin: 6px 0;
     line-height: 1.6;
   }
-  ul {
-    padding: 0;
-    list-style: none;
+  :deep(.muted) {
+    font-size: 13px;
+    color: var(--el-text-color-regular);
+    font-weight: 400;
   }
-  li {
+  :deep(.row) {
     display: flex;
     align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
     gap: 12px;
   }
-  li + li {
-    border-top: 1px solid var(--el-border-color-lighter);
+  :deep(.panel) {
+    min-width: 0;
+    padding: 18px 20px;
+    border-radius: var(--fm-panel-radius);
+    background: var(--fm-card-glass), var(--fm-card);
+    backdrop-filter: var(--fm-card-filter);
+    border: 1px solid var(--fm-line);
+  }
+  :deep(dl) {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px 10px;
+    margin: 20px 0;
+  }
+  :deep(dt) {
+    font-size: 13px;
+    color: var(--el-text-color-regular);
+  }
+  :deep(dd) {
+    font-size: 16px;
+    font-weight: 600;
+    margin: 5px 0 0;
+    overflow-wrap: anywhere;
+  }
+  :deep(.panel),
+  :deep(.muted) {
+    font-variant-numeric: tabular-nums;
+  }
+  > :deep(.panel + .panel) {
+    margin-top: 16px;
+  }
+  > .el-alert {
+    margin-bottom: 14px;
   }
 }
-.ops-header,
-.panel-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
+.navigation {
+  margin: 10px 0 16px;
 }
-.ops-header {
-  margin-bottom: 22px;
-  p {
-    margin-top: 6px;
-  }
+.navigation :deep(.el-tabs__header) {
+  margin-bottom: 0;
 }
-.ops-columns {
+.actions :deep(.el-switch__label) {
+  color: var(--el-text-color-primary);
+}
+.cards,
+.overview-grid {
   display: grid;
-  gap: 20px;
-  grid-template-columns: 1.15fr 1fr;
+  gap: 16px;
 }
-.panel {
-  min-width: 0;
-  border: 1px solid var(--fm-line);
-  border-radius: var(--fm-panel-radius);
-  padding: 20px 24px;
-  background: var(--fm-card-glass), var(--fm-card);
-  backdrop-filter: var(--fm-card-filter);
+.cards {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-bottom: 16px;
 }
-.panel-heading {
-  margin-bottom: 14px;
+.overview-grid {
+  grid-template-columns: minmax(0, 1.75fr) minmax(330px, 1fr);
 }
-.summary {
-  font-size: 13px;
-  color: var(--el-text-color-regular);
-}
-.check {
-  padding: 22px 0;
-}
-.detail {
-  flex: 1;
+.reading {
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  transition: border-color 0.15s;
+  :deep(.iconify) {
+    color: var(--fm-blue-ink);
+  }
   strong {
-    font-size: 15px;
+    display: block;
+    margin: 8px 0;
+    font-size: 30px;
+    line-height: 1.2;
     font-weight: 600;
   }
-  p {
-    margin-top: 4px;
+}
+.ops-home .reading:hover,
+.ops-home .reading[aria-pressed='true'] {
+  border-color: var(--el-color-primary);
+}
+.reading:focus-visible {
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: 2px;
+}
+.bar {
+  display: block;
+  overflow: hidden;
+  height: 5px;
+  margin: 10px 0;
+  border-radius: 6px;
+  background: var(--el-fill-color-darker);
+}
+.bar i {
+  display: block;
+  height: 100%;
+  border-radius: 6px;
+  background: var(--fm-blue-ink);
+}
+.disk {
+  margin: 18px 0;
+}
+@media (max-width: 1120px) {
+  .cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .overview-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
-.symbol {
-  width: 42px;
-  height: 42px;
-  border-radius: 12px;
-  display: grid;
-  place-items: center;
-  background: var(--fm-card);
-  color: var(--fm-blue-ink);
-}
-.permission {
-  min-height: 42px;
-  padding: 6px 0;
-  font-size: 14px;
-  flex-wrap: wrap;
-  :deep(.iconify) {
-    color: var(--el-color-success);
+@media (max-width: 620px) {
+  .cards,
+  .overview-grid {
+    gap: 10px;
   }
-  code {
-    margin-left: auto;
-    font:
-      13px/1.5 Consolas,
-      ui-monospace,
-      monospace;
-    color: var(--fm-text);
+  .ops-home :deep(.panel) {
+    padding: 14px;
   }
-}
-.panel .note {
-  margin-top: 14px;
-}
-@media (max-width: 980px) {
-  .ops-columns {
-    grid-template-columns: 1fr;
+  .ops-home :deep(dl) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .panel {
-    padding: 18px 16px;
+  .reading strong {
+    font-size: 24px;
   }
-}
-@media (max-width: 520px) {
-  .ops-home li {
-    gap: 8px;
+  .reading .muted {
+    font-size: 12px;
   }
-  .permission code {
-    width: 100%;
-    padding-left: 26px;
-  }
-  .symbol {
+  .reading :deep(.iconify) {
     display: none;
+  }
+  .navigation :deep(.el-tabs__item) {
+    padding: 0 10px;
   }
 }
 </style>

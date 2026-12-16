@@ -1,6 +1,6 @@
 #requires -Version 7.4
 [CmdletBinding()]
-param([ValidateSet('start','stop','status','migrate','data')][string]$Action='start', [switch]$KeepAlive)
+param([ValidateSet('start','restart','restart-backend','restart-frontend','restart-probe','stop','status','migrate','data','probe','retention')][string]$Action='start', [switch]$KeepAlive)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath "$PSScriptRoot/../..").Path
 $lab = Join-Path $root '.runtime\ops'
@@ -30,7 +30,16 @@ function Get-OpsProcess([string]$Name) {
 }
 
 function Start-OpsService($Name, $Exe, [string[]]$Arguments, $Directory=$lab, $Environment=@{}) {
-    if (Get-OpsProcess $Name) {
+    $running = Get-OpsProcess $Name
+    if ($running) {
+        if (($Name -eq 'backend' -and !$running.CommandLine.Contains($jar)) -or
+            ($Name -eq 'frontend' -and !$running.CommandLine.Contains($ui))) {
+            throw "$Name is running a different build. Run lab.ps1 restart to activate the selected sources."
+        }
+        if ($Name -eq 'probe') {
+            if (!(Test-OpsHeartbeat)) { throw 'Probe heartbeat expired. Run lab.ps1 restart-probe.' }
+            return
+        }
         if (!(Test-OpsPort $ports[$Name])) { throw "$Name is not ready" }
         return
     }
@@ -38,12 +47,37 @@ function Start-OpsService($Name, $Exe, [string[]]$Arguments, $Directory=$lab, $E
     $proc = Start-Process -FilePath $Exe -ArgumentList $quoted -WorkingDirectory $Directory -Environment $Environment `
         -WindowStyle Hidden -RedirectStandardOutput "$lab\logs\$Name.out.log" -RedirectStandardError "$lab\logs\$Name.err.log" -PassThru
     @{id=$proc.Id; start=$proc.StartTime.ToUniversalTime().Ticks} | ConvertTo-Json | Set-Content "$lab\$Name.process.json"
-    for ($i=0; $i -lt 480; $i++) {
+    for ($i=0; $i -lt 720; $i++) {
         if ($proc.HasExited) { throw "$Name exited ($($proc.ExitCode)). See $lab\logs" }
+        if ($Name -eq 'probe') {
+            if ((Test-OpsHeartbeat) -and (Get-Item "$lab\probe.heartbeat").LastWriteTimeUtc -ge $proc.StartTime.ToUniversalTime()) {
+                Write-Host "Independent service probe (PID $($proc.Id))"
+                return
+            }
+            Start-Sleep -Milliseconds 500
+            continue
+        }
         if (Test-OpsPort $ports[$Name]) { Write-Host "$Name on 127.0.0.1:$($ports[$Name]) (PID $($proc.Id))"; return }
         Start-Sleep -Milliseconds 500
     }
     throw "$Name did not start. See $lab\logs"
+}
+
+function Test-OpsHeartbeat {
+    return (Test-Path "$lab\probe.heartbeat") -and
+        ((Get-Date).ToUniversalTime() - (Get-Item "$lab\probe.heartbeat").LastWriteTimeUtc).TotalSeconds -lt 20
+}
+
+function Start-OpsProbe {
+    Start-OpsService probe (Get-Command python.exe).Source @('-B','-X','utf8',"$PSScriptRoot\probe.py","$lab\.")
+}
+
+function Stop-OpsApp([string]$Name) {
+    $proc = Get-OpsProcess $Name
+    if (!$proc) { return }
+    Stop-Process -InputObject $proc
+    if (!$proc.WaitForExit(20000)) { throw "$Name still running" }
+    Write-Host "Stopped $Name ($($proc.Id))"
 }
 
 Invoke-OpsHelper setup
@@ -52,10 +86,12 @@ if ($Action -eq 'status') {
         $proc = Get-OpsProcess $name
         [pscustomobject]@{Service=$name; Port=$ports[$name]; OwnedPid=$proc.Id; Listening=(Test-OpsPort $ports[$name])}
     }
+    $proc = Get-OpsProcess probe
+    [pscustomobject]@{Service='probe'; Port=$null; OwnedPid=$proc.Id; Listening=($null -ne $proc -and (Test-OpsHeartbeat))}
     return
 }
 if ($Action -eq 'stop') {
-    foreach ($name in 'frontend','backend','redis','mysql') {
+    foreach ($name in 'probe','frontend','backend','redis','mysql') {
         $proc = Get-OpsProcess $name
         if (!$proc) { continue }
         if ($name -eq 'mysql') {
@@ -73,6 +109,20 @@ if ($Action -eq 'stop') {
 if ($Action -eq 'migrate') {
     if (!(Get-OpsProcess mysql)) { throw 'Start the isolated database first' }
     Invoke-OpsHelper migrate
+    return
+}
+if ($Action -eq 'restart-probe') {
+    if (!(Get-OpsProcess mysql)) { throw 'Start the isolated database first' }
+    Invoke-OpsHelper check
+    Stop-OpsApp probe
+    Start-OpsProbe
+    if ($KeepAlive) { Wait-Process -Id (Get-OpsProcess probe).Id }
+    return
+}
+if ($Action -eq 'retention') {
+    if (!(Get-OpsProcess mysql)) { throw 'Start the isolated database first' }
+    & python -B -X utf8 "$PSScriptRoot/retention.py"
+    if ($LASTEXITCODE) { throw 'Cannot read retention counts' }
     return
 }
 foreach ($name in $ports.Keys) {
@@ -96,15 +146,34 @@ Start-OpsService mysql mysqld.exe $options
 if ($fresh) { Invoke-OpsHelper bootstrap }
 Invoke-OpsHelper migrate
 Start-OpsService redis "$root\.runtime\redis-bin\redis-server.exe" @("$lab\redis.conf")
+if ($Action -eq 'probe') {
+    Start-OpsProbe
+    if ($KeepAlive) { Wait-Process -Id (Get-OpsProcess probe).Id }
+    return
+}
 if ($Action -eq 'data') {
     if ($KeepAlive) { Wait-Process -Id (Get-OpsProcess mysql).Id }
     return
 }
-$build = Invoke-OpsHelper build | Select-Object -Last 1 | ConvertFrom-Json
-$jar = $build.backend
-$ui = $build.frontend
-Start-OpsService backend java.exe @('-Xms128m','-Xmx1250m','-Dfile.encoding=UTF-8','-Duser.timezone=Asia/Shanghai',
-    '-jar',$jar,'--spring.profiles.active=ops','--mes.dv.tasks.enabled=false')
+if ($Action -ne 'restart-backend') {
+    if ($Action -eq 'restart-frontend' -and !(Get-OpsProcess backend)) { throw 'Start the lab backend first' }
+    $ui = Invoke-OpsHelper frontend | Select-Object -Last 1
+    if (!(Test-Path -LiteralPath "$ui\ops.config.ts")) { throw 'Missing isolated frontend' }
+}
+if ($Action -ne 'restart-frontend') {
+    $jar = Invoke-OpsHelper backend | Select-Object -Last 1
+    if (!(Test-Path -LiteralPath $jar)) { throw 'Missing isolated backend' }
+}
+if ($Action -in 'restart','restart-frontend') { Stop-OpsApp frontend }
+if ($Action -ne 'restart-frontend') {
+    if ($Action -in 'restart','restart-backend') { Stop-OpsApp backend }
+    Start-OpsService backend java.exe @('-Xms128m','-Xmx1250m','-Dfile.encoding=UTF-8','-Duser.timezone=Asia/Shanghai',
+        '-jar',$jar,'--spring.profiles.active=ops','--mes.dv.tasks.enabled=false')
+}
+if ($Action -eq 'restart-backend') {
+    if ($KeepAlive) { Wait-Process -Id (Get-OpsProcess backend).Id }
+    return
+}
 Start-OpsService frontend node.exe @("$ui\node_modules\vite\bin\vite.js",'--config',"$ui\ops.config.ts",
     '--mode','env.local','--host','127.0.0.1','--port','5186','--strictPort') $ui @{
     CI='true'; VITE_API_PROXY_TARGET='http://127.0.0.1:48086'; VITE_PORT='5186'; VITE_OPEN='false'
@@ -113,5 +182,6 @@ Start-OpsService frontend node.exe @("$ui\node_modules\vite\bin\vite.js",'--conf
 $probe = 'http://127.0.0.1:5186/admin-api/system/tenant/get-by-website?website=127.0.0.1:5186'
 $answer = Invoke-RestMethod -NoProxy -Uri $probe -TimeoutSec 45
 if ($answer.code -ne 0 -or $answer.data.name -ne '运维测试工厂') { throw 'Ops proxy or tenant mismatch' }
+Start-OpsProbe
 Write-Host "FazeMES Ops: http://127.0.0.1:5186/infra/ops"
-if ($KeepAlive) { Wait-Process -Id ([int](Get-Content "$lab\backend.process.json" -Raw | ConvertFrom-Json).id) }
+if ($KeepAlive) { Wait-Process -Id (Get-OpsProcess frontend).Id }
