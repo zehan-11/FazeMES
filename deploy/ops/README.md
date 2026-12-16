@@ -1,6 +1,8 @@
-# FazeMES 智能运维中心 · 第四阶段
+# FazeMES 智能运维中心 · 第五阶段
 
-登录 [智能运维中心](http://127.0.0.1:5186/infra/ops)，可查看主机、JVM、Druid、Redis 的最新数据和历史趋势，检查本机四个服务的可用性。「性能分析」提供慢接口排行、响应时间分布、请求量、错误率、SQL 统计、同期资源曲线和生产大屏的[优化实测](results/README.md)。在「日志管理」中可以检索 Log4j2 当前文件和历史归档、追踪请求并导出脱敏记录。「环境与权限」用于复查基础依赖、运维表和当前账号权限。后台采集和独立探测均不依赖浏览器。阈值告警、AI 诊断和报告留给后续阶段。
+登录 [智能运维中心](http://127.0.0.1:5186/infra/ops)，可查看主机、JVM、Druid、Redis 的最新数据和历史趋势，检查本机五个服务的可用性。「告警中心」显示未恢复和历史事件，支持确认、追踪日志与配置规则。可按[第五阶段演练与验收](alerts.md)完成一次独立 Redis 故障演示。
+
+「性能分析」提供慢接口排行、响应时间分布、请求量、错误率、SQL 统计、同期资源曲线和生产大屏的[优化实测](results/README.md)。「日志管理」可以检索 Log4j2 当前文件和历史归档、追踪请求并导出脱敏记录。「环境与权限」用于复查基础依赖、运维表和当前账号权限。采集、独立探测与告警计算均不依赖浏览器。大模型诊断和报告留待后续阶段。
 
 ## 启动和验收
 
@@ -13,13 +15,16 @@ python -B -X utf8 .\deploy\ops\verify.py
 # 启动后至少等待一个完整的采样分钟
 python -B -X utf8 .\deploy\ops\verify_monitor.py
 python -B -X utf8 .\deploy\ops\verify_logs.py
+python -B -X utf8 .\deploy\ops\verify_alerts.py
 python -B -X utf8 .\deploy\ops\test_probe.py
 python -B -X utf8 .\deploy\ops\verify_retention.py
 python -B -X utf8 .\deploy\ops\performance_report.py
 pwsh -NoProfile -File .\deploy\ops\lab.ps1 retention
 ```
 
-首次启动会初始化独立数据目录，从仓库中的系统 SQL、MES 初始化脚本与现有迁移创建基础数据，再运行 [schema.sql](schema.sql)、[menu.sql](menu.sql) 和 [services.sql](services.sql)。使用已有 Maven 缓存离线打包，首次编译需要几分钟。短生命周期的启动终端可在 `start` 或重启命令后加 `-KeepAlive`，另开终端验收。脚本只绑定本机回环地址，发现其他进程占用端口时中止。
+首次启动会初始化独立数据目录，从仓库中的系统 SQL、MES 初始化脚本与现有迁移创建基础数据，再运行 [schema.sql](schema.sql)、[menu.sql](menu.sql)、[services.sql](services.sql) 和 [alerts.sql](alerts.sql)。使用已有 Maven 缓存离线打包，首次编译需要几分钟。短生命周期的启动终端可在 `start` 或重启命令后加 `-KeepAlive`，另开终端验收。脚本只绑定本机回环地址，发现其他进程占用端口时中止。
+
+从第四阶段升级时先运行 `lab.ps1 restart`，再运行 `lab.ps1 restart-probe`，让独立探针载入新增的演练目标。规则初始化保留已有配置和历史。重启期间检测到的真实中断也会记录。
 
 独立启动脚本自动选择 Maven 的 `ops-log4j2` 配置。运维 JAR 采用 `spring-boot-starter-log4j2`，打包时排除 Logback 及反向桥接，校验实际日志实现和布局插件。原有 SLF4J 调用、默认构建的 Logback 选择保持不变。若新机器的 Maven 缓存缺少依赖，可在允许联网的环境从仓库根目录执行以下命令准备构建副本，再运行上面的启动命令。
 
@@ -36,6 +41,7 @@ if (!(Test-Path $maven)) { $maven = 'mvn.cmd' }
 | 后端 | http://127.0.0.1:48086/admin-api |
 | MySQL | 127.0.0.1 的 3326 端口，独立库 `fazemes_ops` |
 | Redis | 127.0.0.1 的 6396 端口，DB 0，仅测试用 |
+| Redis 演练实例 | 127.0.0.1 的 6397 端口，独立进程、目录及随机口令，不接业务或登录 |
 | 独立探测器 | 本机 Python 进程，不开放端口。状态表中 probe 的 Listening 表示进程存在且最近 20 秒更新过心跳 |
 | 本地配置、构建副本与运行日志 | `.runtime/ops/` 与 `.runtime/ops/logs/` |
 
@@ -43,8 +49,8 @@ if (!(Test-Path $maven)) { $maven = 'mvn.cmd' }
 
 | 账号 | 预期结果 |
 |---|---|
-| `opsadmin` | 显示智能运维中心，检查 4 项基础依赖、9 张表和 7 项授权。可查看性能分析，检索、追踪、导出日志和查询已有工单分页 |
-| `opsviewer` | 可以进入运维中心，只获得 `infra:ops:monitor`，无日志和性能页签，日志、性能接口返回业务码 403，无权打开旧服务器监控接口 |
+| `opsadmin` | 显示智能运维中心，检查 4 项基础依赖、10 张表和 7 项授权。可查看性能分析，检索、追踪、导出日志，处理告警、配置规则和查询已有工单分页 |
+| `opsviewer` | 可以进入运维中心，只获得 `infra:ops:monitor`，无日志、告警和性能页签，相应接口返回业务码 403，无权打开旧服务器监控接口 |
 | `opsguest` | 登录后不显示运维菜单，直接请求基础检查接口返回业务码 403 |
 | 未登录 | 基础检查接口返回业务码 401 |
 
@@ -75,7 +81,7 @@ pwsh -NoProfile -File .\deploy\ops\lab.ps1 stop
 
 ### 可重复的后端中断与恢复演示
 
-仅在本机独立环境运行。四个服务正常后，登录「服务状态」并保留页面。执行以下命令，相邻步骤在 15 分钟内完成。使用 `-KeepAlive` 时另开终端运行最后一步。
+仅在本机独立环境运行。五个服务正常后，登录「服务状态」并保留页面。执行以下命令，相邻步骤在 15 分钟内完成。使用 `-KeepAlive` 时另开终端运行最后一步。
 
 ```powershell
 python -B -X utf8 .\deploy\ops\verify_monitor.py --restart before
@@ -84,7 +90,7 @@ pwsh -NoProfile -File .\deploy\ops\lab.ps1 restart-backend
 python -B -X utf8 .\deploy\ops\verify_monitor.py --restart after
 ```
 
-重启期间页面会提示刷新失败，后端不可用时无法从它读取最新检查记录。独立探测器继续写库。恢复后核对「MES 后端」红色区段、最近异常时间和恢复后的绿色区段。在「运行概览」查看 15 分钟堆内存趋势，停机区间应留空。验收脚本会对比两次 JVM 启动时间、检查失败与恢复时间，并查回重启前同一时刻的堆内存字节数。此演示只验证检测、留痕和恢复，暂未生成告警或 AI 诊断。
+重启期间页面会提示刷新失败，后端不可用时无法从它读取最新检查记录。独立探测器继续写库。恢复后核对「MES 后端」红色区段、最近异常时间和恢复后的绿色区段。在「运行概览」查看 15 分钟堆内存趋势，停机区间应留空。验收脚本会对比两次 JVM 启动时间、检查失败与恢复时间，并查回重启前同一时刻的堆内存字节数。后端恢复时会评估停机期间的服务记录，符合规则的中断可在告警中心查看。
 
 恢复后约 5 分钟内执行 `node .\deploy\ops\browser-check.cjs --recovered`，可附加检查页面上的后端正常状态、最近失败色条和异常筛选结果。超出最近 60 次检查后，页面不再显示该次中断，检查历史仍保存在独立库中。
 
@@ -146,7 +152,7 @@ pwsh -NoProfile -File .\deploy\ops\lab.ps1 restart-backend
 |---|---|
 | 当前测试租户和实例的主机及连接池原始记录 | 超过 24 小时清理 |
 | 对应的分钟汇总及接口性能分钟统计 | 超过 30 天清理 |
-| 本机四项服务的检查结果 | 超过 7 天清理 |
+| 本机五项服务的检查结果 | 超过 7 天清理 |
 | `.runtime/ops/logs/archive/` 下五类指定格式的归档 | 超过 7 天清理。合计超过 200 MiB 时从最旧的文件开始清到限额内，近期文件也可能提前清理 |
 
 默认按天或单文件达到 10 MiB 滚动，原文件转存为 `类别-yyyy-MM-dd-序号.log`。200 MiB 是每次清理时检查的归档合计值，清理间隔内可以暂时超出。正在写入的文件、其他日志、业务数据、告警表和已导出的报告均不在清理范围内。需要保留某次演示原始记录时提前导出。独立探测器不连接组员的库或日志目录。

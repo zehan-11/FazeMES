@@ -21,7 +21,7 @@ public class OpsBootstrapService {
     private static final List<String> TABLES = List.of(
             "infra_ops_metric_snapshot", "infra_ops_database_snapshot", "infra_ops_service",
             "infra_ops_service_check", "infra_ops_api_statistics", "infra_ops_alert_rule",
-            "infra_ops_alert_event", "infra_ops_diagnosis", "infra_ops_report");
+            "infra_ops_alert_checkpoint", "infra_ops_alert_event", "infra_ops_diagnosis", "infra_ops_report");
     private static final List<String> PERMISSIONS = List.of(
             "infra:ops:monitor", "infra:ops:log", "infra:ops:performance", "infra:ops:alert",
             "infra:ops:rule", "infra:ops:agent", "infra:ops:report");

@@ -141,10 +141,65 @@ async function performance(page, home, token, shot) {
   console.log('PASS performance ranking, charts, route, resources, comparison, mobile and trace')
 }
 
+async function alerts(page, home, shot, demo) {
+  await home.getByRole('tab', { name: /告警中心/ }).click()
+  const panel = home.locator('.ops-alerts')
+  const drawer = page.locator('.ops-alert-drawer')
+  await panel.locator('.list-top').waitFor()
+  if (demo) {
+    assert.match(demo, /^\d+$/)
+    const row = panel.locator('.incident').filter({ hasText: '#' + demo + ' · 服务不可用' })
+    await row.getByText('Redis 演练实例').waitFor()
+    await shot('-alerts-down')
+    await row.click()
+    await drawer.getByText(/连接失败|检查超时/).first().waitFor()
+    const ack = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/alerts/acknowledge'))
+    await drawer.getByRole('button', { name: '确认告警' }).click()
+    assert.equal((await (await ack).json()).data.state, 'ACKNOWLEDGED')
+    await drawer.getByText('管理员确认', { exact: true }).waitFor()
+    assert.ok(await drawer.evaluate(el => el.clientHeight >= innerHeight * 0.9), 'drawer clipped by panel')
+    await shot('-alerts-acknowledged')
+    await drawer.getByRole('button', { name: '关联日志' }).click()
+    await home.locator('tr.log-row').filter({ hasText: '告警确认' }).first().waitFor()
+    await shot('-alerts-trace')
+    console.log('PASS confirmed live outage in browser and followed alert trace')
+    return
+  }
+  await panel.getByText('告警规则', { exact: true }).click()
+  await panel.locator('.rule').last().waitFor()
+  assert.equal(await panel.locator('.rule').count(), 10)
+  await shot('-alert-rules')
+  const editable = panel.locator('.rule').getByRole('button', { name: '配置', exact: true }).first()
+  await editable.click()
+  await page.locator('.ops-policy').waitFor()
+  await page.getByRole('button', { name: '取消', exact: true }).last().click()
+  await panel.getByText('已恢复', { exact: true }).click()
+  await panel.locator('.list-top').waitFor()
+  if (process.argv.includes('--alerts')) {
+    const row = panel.locator('.incident').filter({ hasText: 'Redis 演练实例' }).first()
+    await row.waitFor()
+    await shot('-alert-history')
+    await row.click()
+    await drawer.getByText('告警恢复', { exact: true }).waitFor()
+    assert.ok(await drawer.evaluate(el => el.clientHeight >= innerHeight * 0.9), 'history drawer clipped')
+    await drawer.getByText('管理员确认', { exact: true }).waitFor()
+    assert.equal(await drawer.getByRole('button', { name: '确认告警' }).count(), 0)
+    await shot('-alert-detail')
+    await page.setViewportSize({ width: 390, height: 844 })
+    assert.ok(await drawer.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'mobile alert drawer overflow')
+    await page.keyboard.press('Escape')
+    await drawer.waitFor({ state: 'hidden' })
+    assert.ok(await home.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'mobile alert list overflow')
+    await shot('-alert-mobile')
+    await page.setViewportSize({ width: 1440, height: 920 })
+  }
+  console.log('PASS rule list and alert history', process.argv.includes('--alerts') ? 'with recovered service and mobile details' : '')
+}
+
 async function monitor(page, home, name, token) {
   await home.locator('.trend canvas').first().waitFor()
   assert.equal(await home.locator('.reading').count(), 4)
-  assert.equal(await home.locator('.service-line').count(), 4)
+  assert.equal(await home.locator('.service-line').count(), 5)
   await home.getByText(/未接入.*Nginx.*RabbitMQ/).waitFor()
   const shot = (suffix) => page.screenshot({ path: path.join(lab, name + suffix + '.png'), animations: 'disabled' })
   await shot('')
@@ -203,7 +258,9 @@ async function monitor(page, home, name, token) {
     await shot('-database')
     await logs(page, home, token, shot)
     await performance(page, home, token, shot)
+    await alerts(page, home, shot)
   } else {
+    assert.equal(await home.getByRole('tab', { name: /告警中心/ }).count(), 0)
     assert.equal(await home.getByRole('tab', { name: '性能分析' }).count(), 0)
     assert.equal(await home.getByRole('tab', { name: '日志管理' }).count(), 0)
   }
@@ -252,6 +309,12 @@ async function check(browser, name, count) {
       else await page.goto(target, { waitUntil: 'domcontentloaded' })
     }
     await page.waitForURL(target)
+    if (process.argv.includes('--demo')) {
+      const shot = suffix => page.screenshot({ path: path.join(lab, name + suffix + '.png'), animations: 'disabled' })
+      await alerts(page, home, shot, process.argv[process.argv.indexOf('--demo') + 1])
+      assert.deepEqual(errors, [], 'browser page errors')
+      return
+    }
     if (count) {
       await monitor(page, home, name, token)
       await home.getByText('4 / 4 项通过').waitFor()
@@ -308,7 +371,7 @@ async function main() {
   try {
     for (const [user, count] of [['opsadmin', 7], ['opsviewer', 1], ['opsguest', 0]]) {
       await check(browser, user, count)
-      if (process.exitCode) break
+      if (process.exitCode || process.argv.includes('--demo')) break
     }
   } finally {
     await browser.close()

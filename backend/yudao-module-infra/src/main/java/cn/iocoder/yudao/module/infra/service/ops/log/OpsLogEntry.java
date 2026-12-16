@@ -26,7 +26,8 @@ public record OpsLogEntry(long time, String category, String level, String insta
     private static final Set<String> VERBS = Set.of("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS");
     private static final Set<String> EVENTS = Set.of("运维采集器已启动", "进入业务处理", "请求完成", "请求未成功",
             "请求异常", "慢请求", "采集异常", "采集恢复", "应用启动中", "应用已启动", "应用停止",
-            "组件初始化", "运行事件", "运行异常", "运行警告", "运行信息", "异步日志已就绪");
+            "组件初始化", "运行事件", "运行异常", "运行警告", "运行信息", "异步日志已就绪",
+            "异常观察", "告警触发", "告警确认", "恢复观察", "告警复发", "告警恢复", "告警计算延迟", "告警计算恢复");
 
     public OpsLogEntry {
         if (time <= 0 || !CATEGORIES.contains(category) || !LEVELS.contains(level)

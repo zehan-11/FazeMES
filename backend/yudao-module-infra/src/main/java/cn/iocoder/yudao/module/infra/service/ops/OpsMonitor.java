@@ -181,7 +181,11 @@ public class OpsMonitor {
             }
         }
         try {
-            history.append(host.sampleTime(), metrics, poolRows);
+            // A 5 s snapshot may reuse a 60 s disk reading or a 10 s pool reading.
+            var stored = new TreeMap<>(metrics);
+            if (metrics.containsKey("disk")) stored.put("diskSampleAt", diskAt);
+            if (metrics.containsKey("poolUsage")) stored.put("poolSampleAt", dbAt);
+            history.append(host.sampleTime(), stored, poolRows);
         } catch (RuntimeException ex) {
             failures.add("storage");
             warn("storage", ex);

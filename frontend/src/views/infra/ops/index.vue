@@ -3,7 +3,10 @@
     <header class="row">
       <div>
         <h1>智能运维中心</h1>
-        <p v-if="tab === 'logs'" class="muted"
+        <p v-if="tab === 'alerts'" class="muted"
+          >{{ alerts?.instance || '当前实例' }} · 每 5 秒刷新告警</p
+        >
+        <p v-else-if="tab === 'logs'" class="muted"
           >{{ overview?.instanceId || '当前实例' }} · Log4j2 分类日志</p
         >
         <p v-else-if="tab === 'performance'" class="muted"
@@ -14,7 +17,7 @@
           {{ sample ? '最后采样 ' + formatDate(sample.sampledAt) : '等待读取运行数据' }}</p
         >
       </div>
-      <div v-if="!['access', 'logs', 'performance'].includes(tab)" class="row actions">
+      <div v-if="!['access', 'logs', 'performance', 'alerts'].includes(tab)" class="row actions">
         <el-switch v-model="automatic" active-text="每 5 秒刷新" aria-label="自动刷新" />
         <el-button :loading="manual" @click="refresh(true)"
           ><Icon v-if="!manual" icon="ep:refresh" class="mr-6px" />刷新</el-button
@@ -22,9 +25,24 @@
       </div>
     </header>
     <el-tabs v-model="tab" class="navigation">
-      <el-tab-pane v-for="(label, key) in tabs" :key="key" :label="label" :name="key" />
+      <el-tab-pane v-for="(label, key) in tabs" :key="key" :name="key">
+        <template #label>
+          {{ label }}
+          <span v-if="key === 'alerts' && (alerts?.active || alertFailure)" class="alert-count">{{
+            alertFailure ? '!' : alerts?.active
+          }}</span>
+        </template>
+      </el-tab-pane>
     </el-tabs>
     <OpsAccess v-if="tab === 'access'" />
+    <OpsAlerts
+      v-else-if="tab === 'alerts' && canReadAlerts"
+      :current="alerts"
+      :failed="alertFailure"
+      :can-trace="canReadLogs"
+      @trace="openTrace"
+      @refresh="refreshAlerts"
+    />
     <OpsLogs v-else-if="tab === 'logs' && canReadLogs" :initial-trace="trace" />
     <OpsPerformance
       v-else-if="tab === 'performance' && canReadPerformance"
@@ -129,9 +147,12 @@
 
 <script setup lang="ts">
 import { getOpsOverview, type OpsOverview } from '@/api/infra/ops'
+import { getAlerts, type AlertPage } from '@/api/infra/ops/alerts'
+import { ElNotification } from 'element-plus'
 import { formatDate } from '@/utils/formatTime'
 import { checkPermi } from '@/utils/permission'
 import OpsAccess from './OpsAccess.vue'
+import OpsAlerts from './OpsAlerts.vue'
 import OpsLogs from './OpsLogs.vue'
 import OpsPerformance from './OpsPerformance.vue'
 import OpsDatabase from './OpsDatabase.vue'
@@ -141,6 +162,7 @@ import { bytes, duration, percent } from './format'
 
 defineOptions({ name: 'InfraOps' })
 const canReadLogs = computed(() => checkPermi(['infra:ops:log']))
+const canReadAlerts = computed(() => checkPermi(['infra:ops:alert']))
 const canReadPerformance = computed(() => checkPermi(['infra:ops:performance']))
 const tabs = computed(() => ({
   overview: '运行概览',
@@ -148,6 +170,7 @@ const tabs = computed(() => ({
   services: '服务状态',
   ...(canReadPerformance.value ? { performance: '性能分析' } : {}),
   ...(canReadLogs.value ? { logs: '日志管理' } : {}),
+  ...(canReadAlerts.value ? { alerts: '告警中心' } : {}),
   access: '环境与权限'
 }))
 const tab = ref('overview')
@@ -249,7 +272,7 @@ async function refresh(explicit = false) {
     (!explicit &&
       (!automatic.value ||
         document.hidden ||
-        ['access', 'logs', 'performance'].includes(tab.value)))
+        ['access', 'logs', 'performance', 'alerts'].includes(tab.value)))
   )
     return
   running = true
@@ -265,8 +288,36 @@ async function refresh(explicit = false) {
     manual.value = false
   }
 }
+const alerts = shallowRef<AlertPage>()
+const alertFailure = ref(false)
+let readingAlerts = false
+let lastAlertId = 0
+async function refreshAlerts() {
+  if (!canReadAlerts.value || readingAlerts || document.hidden) return
+  readingAlerts = true
+  try {
+    const data = await getAlerts()
+    const newest = data.items[0]
+    if (alerts.value && newest && newest.id > lastAlertId) {
+      ElNotification({
+        type: newest.severity === 'CRITICAL' ? 'error' : 'warning',
+        title: '新告警 #' + newest.id,
+        message: newest.evidence.name + ' · ' + newest.evidence.subject,
+        onClick: () => (tab.value = 'alerts')
+      })
+    }
+    lastAlertId = Math.max(lastAlertId, newest?.id || 0)
+    alerts.value = data
+    alertFailure.value = false
+  } catch {
+    alertFailure.value = true
+  } finally {
+    readingAlerts = false
+  }
+}
 const poll = () => {
   void refresh()
+  void refreshAlerts()
 }
 const start = () => {
   if (timer != null) return
@@ -361,6 +412,15 @@ onBeforeUnmount(stop)
 }
 .navigation {
   margin: 10px 0 16px;
+}
+.alert-count {
+  padding: 1px 6px;
+  margin-left: 6px;
+  color: var(--el-color-white);
+  background: var(--el-color-danger);
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 16px;
 }
 .navigation :deep(.el-tabs__header) {
   margin-bottom: 0;

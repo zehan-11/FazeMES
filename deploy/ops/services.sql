@@ -7,6 +7,7 @@ VALUES
     (1,'ops-local-01:frontend','Web 前端','TCP','frontend',1500,5,b'1','ops','ops'),
     (1,'ops-local-01:mysql','MySQL','SQL','mysql',2500,5,b'1','ops','ops'),
     (1,'ops-local-01:redis','Redis','PING','redis',1500,5,b'1','ops','ops'),
+    (1,'ops-local-01:demoRedis','Redis 演练实例','PING','demoRedis',1500,5,b'1','ops','ops'),
     (1,'ops-local-01:nginx','Nginx','HTTP','nginx',2500,5,b'0','ops','ops'),
     (1,'ops-local-01:rabbitmq','RabbitMQ','TCP','rabbitmq',1500,5,b'0','ops','ops'),
     (1,'ops-local-01:replica','MySQL 从库','SQL','replica',2500,5,b'0','ops','ops')

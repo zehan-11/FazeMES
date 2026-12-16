@@ -54,6 +54,13 @@ CREATE TABLE IF NOT EXISTS infra_ops_alert_rule (
     PRIMARY KEY (id), KEY ix_rule (tenant_id, metric, enabled)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='告警触发与恢复条件';
 
+-- One transactional cursor per monitored instance. No raw request data or credentials.
+CREATE TABLE IF NOT EXISTS infra_ops_alert_checkpoint (
+    tenant_id BIGINT NOT NULL, instance_id VARCHAR(80) NOT NULL, progress JSON NOT NULL,
+    evaluated_at DATETIME(3) NOT NULL,
+    PRIMARY KEY (tenant_id, instance_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='告警采样游标及连续性判断';
+
 CREATE TABLE IF NOT EXISTS infra_ops_alert_event (
     id BIGINT NOT NULL AUTO_INCREMENT,
     tenant_id BIGINT NOT NULL, rule_id BIGINT NOT NULL, instance_id VARCHAR(80) NOT NULL,

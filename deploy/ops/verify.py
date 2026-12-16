@@ -13,7 +13,7 @@ ENTRY = "/infra/ops/bootstrap"
 MONITOR = "infra:ops:monitor"
 ALL = {f"infra:ops:{name}" for name in ("monitor", "log", "performance", "alert", "rule", "agent", "report")}
 TABLES = {"infra_ops_" + name for name in ("metric_snapshot", "database_snapshot", "service", "service_check",
-                                         "api_statistics", "alert_rule", "alert_event", "diagnosis", "report")}
+                                         "api_statistics", "alert_rule", "alert_checkpoint", "alert_event", "diagnosis", "report")}
 
 
 def expect(ok, message):
@@ -101,7 +101,7 @@ def verify():
                     expect(set(data) == {"instanceId", "checkedAt", "databaseAvailable", "redisAvailable",
                                          "readyTables", "expectedTables", "permissions"}, "Unexpected response fields")
                     expect(data["instanceId"] == "ops-local-01" and data["databaseAvailable"] and data["redisAvailable"]
-                           and data["readyTables"] == data["expectedTables"] == 9 and int(data["checkedAt"]) > 0,
+                           and data["readyTables"] == data["expectedTables"] == len(TABLES) and int(data["checkedAt"]) > 0,
                            f"{user}: dependency checks failed")
                     expect(set(data["permissions"]) == allowed, f"{user}: incorrect permission disclosure")
             if user == "opsadmin":
