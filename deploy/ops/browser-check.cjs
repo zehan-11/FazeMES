@@ -1,0 +1,256 @@
+// Optional acceptance check using the developer's installed Playwright and local Chromium.
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const { chromium } = require('playwright')
+
+const lab = path.resolve(__dirname, '../../.runtime/ops')
+const origin = 'http://127.0.0.1:5186'
+const target = origin + '/infra/ops'
+const accounts = JSON.parse(fs.readFileSync(path.join(lab, 'accounts.local.json'), 'utf8'))
+const api = '/admin-api/infra/ops/bootstrap'
+
+async function logs(page, home, token, shot) {
+  const error = await page.request.get(origin + '/admin-api/infra/ops/history?metric=unsupported', {
+    headers: { 'tenant-id': '1', Authorization: 'Bearer ' + token },
+    maxRedirects: 0
+  })
+  assert.equal((await error.json()).code, 400)
+  const id = error.headers()['x-trace-id']
+  assert.match(id, /^[a-f0-9]{32}$/)
+  const logTab = home.getByRole('tab', { name: '日志管理' })
+  await logTab.click()
+  const panel = home.locator('.log-panel')
+  const rows = panel.locator('tr.log-row')
+  await rows.first().waitFor()
+  await page.waitForFunction(() => {
+    const tag = document.querySelector('.log-row .el-tag')
+    return tag && Number(getComputedStyle(tag).opacity) > 0.8
+  })
+  await shot('-logs')
+  await panel.getByRole('button', { name: '异常', exact: true }).click()
+  await panel.getByRole('button', { name: '更多筛选' }).click()
+  await panel.getByPlaceholder('完整追踪 ID').fill(id)
+  await panel.getByPlaceholder('关键词、异常类或处理方法').fill('ServiceException')
+  const result = page.waitForResponse((r) => r.url().endsWith('/infra/ops/logs/search') &&
+    r.request().postDataJSON()?.traceId === id)
+  await panel.getByRole('button', { name: '查询', exact: true }).click()
+  assert.equal((await (await result).json()).data.total, 1)
+  await panel.getByText('匹配 1 条', { exact: false }).waitFor()
+  await rows.first().getByRole('button', { name: '追踪' }).click()
+  const detail = page.locator('.ops-log-drawer .details')
+  await detail.getByText('调用堆栈').waitFor()
+  await detail.locator('.timeline li').nth(2).waitFor()
+  assert.ok((await detail.locator('pre').innerText()).includes('OpsHistory'))
+  await page.waitForFunction(() => {
+    const tag = document.querySelector('.ops-log-drawer .timeline .el-tag')
+    return tag && Number(getComputedStyle(tag).opacity) > 0.8
+  })
+  await shot('-trace')
+  await page.keyboard.press('Escape')
+  await detail.waitFor({ state: 'hidden' })
+  const download = page.waitForEvent('download')
+  await panel.getByRole('button', { name: '导出 JSON' }).click()
+  const artifact = await download
+  assert.match(artifact.suggestedFilename(), /^ops-logs-.*\.json$/)
+  const selected = JSON.parse(fs.readFileSync(await artifact.path(), 'utf8'))
+  assert.equal(selected.length, 1)
+  assert.equal(selected[0].entry.traceId, id)
+  assert.ok(!JSON.stringify(selected).includes(token))
+  await panel.getByRole('button', { name: '重置' }).click()
+  await panel.getByText('当前及归档', { exact: true }).first().click()
+  await page.locator('.el-select-dropdown__item:visible').getByText('历史归档', { exact: true }).first().click()
+  await panel.getByRole('button', { name: '查询', exact: true }).click()
+  await panel.locator('.archive-picker').waitFor()
+  if (process.argv.includes('--archives')) {
+    await rows.first().getByText('历史归档').waitFor()
+    await shot('-archives')
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
+  const compact = panel.locator('.compact-logs button').first()
+  if (process.argv.includes('--archives')) {
+    await compact.waitFor()
+    await compact.click()
+    await detail.waitFor()
+    await page.keyboard.press('Escape')
+    await detail.waitFor({ state: 'hidden' })
+  }
+  await panel.getByRole('button', { name: '更多筛选' }).click()
+  assert.equal(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), true, 'mobile log overflow')
+  await shot('-logs-mobile')
+  await page.setViewportSize({ width: 1440, height: 920 })
+  console.log('PASS log filters, request trace, exception frames, JSON download and responsive layout')
+}
+
+async function monitor(page, home, name, token) {
+  await home.locator('.trend canvas').first().waitFor()
+  assert.equal(await home.locator('.reading').count(), 4)
+  assert.equal(await home.locator('.service-line').count(), 4)
+  await home.getByText(/未接入.*Nginx.*RabbitMQ/).waitFor()
+  const shot = (suffix) => page.screenshot({ path: path.join(lab, name + suffix + '.png'), animations: 'disabled' })
+  await shot('')
+  if (name === 'opsadmin') {
+    await page.getByRole('button', { name: '切换到浅色主题' }).click()
+    await page.locator('html.light .ops-home').waitFor()
+    await shot('-light')
+    await page.getByRole('button', { name: '切换到深蓝主题' }).click()
+    await page.locator('html.dark .ops-home').waitFor()
+    const toggle = home.locator('.el-switch')
+    await toggle.click()
+    await home.getByText(/自动刷新已暂停/).waitFor()
+    const stamp = home.locator('header p')
+    const paused = await stamp.innerText()
+    // Wait longer than the polling period to distinguish pause from a UI-only toggle.
+    await page.waitForTimeout(5300)
+    assert.equal(await stamp.innerText(), paused)
+    const history = (metric, range) => page.waitForResponse((res) => {
+      const url = new URL(res.url())
+      return url.pathname.endsWith('/infra/ops/history') && url.searchParams.get('metric') === metric &&
+        url.searchParams.get('range') === range
+    })
+    const memory = history('memory', '15m')
+    await home.getByRole('button', { name: '查看物理内存历史趋势' }).click()
+    assert.equal((await (await memory).json()).data.metric, 'memory')
+    for (const [label, range] of [['1 小时', '1h'], ['24 小时', '24h'], ['7 天', '7d']]) {
+      const pending = history('memory', range)
+      await home.getByText(label, { exact: true }).click()
+      const series = (await (await pending).json()).data
+      assert.ok(series.range === range && series.points.length > 0)
+    }
+    await toggle.click()
+    await home.getByText(/自动刷新已暂停/).waitFor({ state: 'hidden' })
+    await page.waitForFunction((previous) => {
+      const text = document.querySelector('.ops-home header p')?.innerText
+      return text && text !== previous
+    }, paused)
+    await home.getByText('查看详情').click()
+    await home.locator('.el-table__body tr').first().waitFor()
+    if (process.argv.includes('--recovered')) {
+      const backend = home.locator('.service-line').filter({ hasText: 'MES 后端' })
+      await backend.locator('span.UP').waitFor()
+      assert.ok(await backend.locator('.strip .DOWN').count() > 0, 'no recent backend outage')
+      await backend.getByText(/最近异常/).waitFor()
+    }
+    await shot('-services')
+    await home.getByText('只看异常').click()
+    if (process.argv.includes('--recovered')) {
+      const failedRows = home.locator('.el-table__body tr').filter({ hasText: 'MES 后端' })
+      await failedRows.first().waitFor()
+      assert.equal(await failedRows.filter({ hasText: '正常' }).count(), 0)
+    }
+    await home.getByRole('tab', { name: '数据库与缓存' }).click()
+    await home.getByText('SQL 执行统计').first().waitFor()
+    await home.locator('.el-table__body tr').first().waitFor()
+    await shot('-database')
+    await logs(page, home, token, shot)
+  } else {
+    assert.equal(await home.getByRole('tab', { name: '日志管理' }).count(), 0)
+  }
+  await home.getByRole('tab', { name: '环境与权限' }).click()
+}
+
+async function check(browser, name, count) {
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 920 },
+    reducedMotion: 'reduce'
+  })
+  const page = await context.newPage()
+  page.setDefaultTimeout(90000)
+  const errors = []
+  const codes = []
+  let token
+  try {
+    await page.route('**/*', (route) => {
+      const url = new URL(route.request().url())
+      return url.origin === origin || ['blob:', 'data:'].includes(url.protocol)
+        ? route.continue()
+        : route.abort()
+    })
+    page.on('pageerror', (e) => errors.push(e.name))
+    page.on('response', async (res) => {
+      if (new URL(res.url()).pathname === api) codes.push(res.status())
+    })
+    await page.goto(name === 'opsadmin' ? origin : target, {
+      waitUntil: 'domcontentloaded',
+      timeout: 120000
+    })
+    await page.locator('#account').fill(name)
+    await page.locator('#password').fill(accounts[name])
+    const [response] = await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith('/system/auth/login')),
+      page.locator('.workspace-fields button[type="submit"]').click()
+    ])
+    const auth = await response.json()
+    assert.equal(auth.code, 0, 'test login rejected')
+    token = auth.data.accessToken
+    await page.waitForURL((url) => url.pathname !== '/login')
+    const home = page.locator('.ops-home')
+    const menu = page.locator('.el-menu-item').filter({ hasText: '智能运维中心' }).first()
+    if (page.url() !== target) {
+      if (count) await menu.click()
+      else await page.goto(target, { waitUntil: 'domcontentloaded' })
+    }
+    await page.waitForURL(target)
+    if (count) {
+      await monitor(page, home, name, token)
+      await home.getByText('4 / 4 项通过').waitFor()
+      assert.equal(await home.locator('.permission').count(), count)
+      assert.equal(await home.locator('.check').count(), 4)
+      await menu.waitFor({ state: 'attached' })
+      assert.equal(await page.locator('.el-menu-item').filter({ hasText: '数据监控' }).count(), 0)
+      const checked = page.waitForResponse((r) => new URL(r.url()).pathname === api)
+      await home.getByRole('button', { name: '重新检查' }).click()
+      assert.equal((await (await checked).json()).code, 0)
+      await home.locator('.ops-access .el-button:not(.is-loading)').waitFor()
+      await page.setViewportSize({ width: 390, height: 844 })
+      await home.getByText('4 / 4 项通过').waitFor()
+      assert.equal(await home.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), true, 'mobile access overflow')
+      await home.getByRole('tab', { name: '运行概览' }).click()
+      await home.locator('.trend canvas').first().waitFor()
+      assert.equal(await home.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), true, 'mobile panel overflow')
+      await page.screenshot({ path: path.join(lab, name + '-mobile.png'), animations: 'disabled', fullPage: true })
+      assert.ok(codes.length >= 2 && codes.every((code) => code === 200))
+    } else {
+      await page.getByText(/访问的页面不存在|page you visited does not exist/).first().waitFor()
+      assert.equal(await home.count(), 0)
+      assert.equal(await page.locator('.el-menu-item').filter({ hasText: '智能运维中心' }).count(), 0)
+      assert.deepEqual(codes, [])
+    }
+    assert.deepEqual(errors, [], 'browser page errors')
+    console.log('PASS', name, 'permissions', count, 'checks', codes.length)
+  } catch (error) {
+    // Avoid printing form values, headers or response bodies on failures.
+    console.error('FAIL', name, error.name, 'at', new URL(page.url()).pathname, 'calls', codes.length,
+      'panels', await page.locator('.ops-home').count(), 'menu entries', await page.locator('.el-menu-item').count(),
+      'runtime errors', errors, 'line', error.stack.match(/browser-check\.cjs:(\d+)/)?.[1])
+    if (token && !page.url().includes('/login')) {
+      await page.screenshot({ path: path.join(lab, 'failed-' + name + '.png'), animations: 'disabled' })
+    }
+    process.exitCode = 1
+  } finally {
+    if (token) {
+      await context.request.post(origin + '/admin-api/system/auth/logout', {
+        headers: { 'tenant-id': '1', Authorization: 'Bearer ' + token },
+        maxRedirects: 0
+      })
+    }
+    await context.close()
+  }
+}
+
+async function main() {
+  const browser = await chromium.launch({ executablePath: process.env.OPS_CHROMIUM || undefined })
+  try {
+    for (const [user, count] of [['opsadmin', 7], ['opsviewer', 1], ['opsguest', 0]]) {
+      await check(browser, user, count)
+      if (process.exitCode) break
+    }
+  } finally {
+    await browser.close()
+  }
+}
+
+main().catch((error) => {
+  console.error('Browser check failed:', error.name)
+  process.exitCode = 1
+})

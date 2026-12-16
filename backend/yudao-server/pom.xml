@@ -192,6 +192,58 @@
 
     </dependencies>
 
+    <!-- Only the standalone operations distribution replaces the runtime SLF4J provider. -->
+    <profiles>
+        <profile>
+            <id>ops-log4j2</id>
+            <dependencies>
+                <dependency>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-starter-log4j2</artifactId>
+                </dependency>
+            </dependencies>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-compiler-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>default-compile</id>
+                                <configuration>
+                                    <compileSourceRoots>
+                                        <compileSourceRoot>${project.basedir}/src/main/java</compileSourceRoot>
+                                        <compileSourceRoot>${project.basedir}/src/ops/java</compileSourceRoot>
+                                    </compileSourceRoots>
+                                    <annotationProcessorPaths combine.children="append">
+                                        <path>
+                                            <groupId>org.apache.logging.log4j</groupId>
+                                            <artifactId>log4j-core</artifactId>
+                                            <version>2.24.3</version>
+                                        </path>
+                                    </annotationProcessorPaths>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.springframework.boot</groupId>
+                        <artifactId>spring-boot-maven-plugin</artifactId>
+                        <configuration>
+                            <excludes>
+                                <exclude><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-logging</artifactId></exclude>
+                                <exclude><groupId>ch.qos.logback</groupId><artifactId>logback-classic</artifactId></exclude>
+                                <exclude><groupId>ch.qos.logback</groupId><artifactId>logback-core</artifactId></exclude>
+                                <exclude><groupId>org.apache.logging.log4j</groupId><artifactId>log4j-to-slf4j</artifactId></exclude>
+                                <exclude><groupId>org.slf4j</groupId><artifactId>jul-to-slf4j</artifactId></exclude>
+                            </excludes>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+
     <build>
         <!-- 设置构建的 jar 包名 -->
         <finalName>${project.artifactId}</finalName>
