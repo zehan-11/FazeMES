@@ -1,0 +1,32 @@
+package cn.iocoder.yudao.module.infra.controller.admin.ops;
+
+import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.module.infra.controller.admin.ops.vo.OpsBootstrapRespVO;
+import cn.iocoder.yudao.module.infra.service.ops.OpsBootstrapService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
+
+@Tag(name = "管理后台 - 智能运维中心")
+@RestController
+@RequestMapping("/infra/ops")
+@RequiredArgsConstructor
+@ConditionalOnProperty(name = "fazemes.ops.enabled", havingValue = "true")
+public class OpsController {
+
+    private final OpsBootstrapService bootstrapService;
+
+    @GetMapping("/bootstrap")
+    @Operation(summary = "检查运维中心基础依赖与当前用户权限")
+    @PreAuthorize("@ss.hasPermission('infra:ops:monitor')")
+    public CommonResult<OpsBootstrapRespVO> bootstrap() {
+        return success(bootstrapService.check());
+    }
+}

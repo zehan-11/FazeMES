@@ -29,9 +29,15 @@ export const applyMesDeliveryPolicy = (
     const isSystem = isWithin(path, '/system')
     const systemVisible = systemPages.some((page) => isWithin(page, path) || isWithin(path, page))
     const oldHome = route.name === 'MesHome'
+    const opsEntry =
+      path === '/infra/ops' ||
+      (path === '/infra' &&
+        route.children?.some(
+          (child) => resolvePath(path, child.path) === '/infra/ops' && !child.meta?.hidden
+        ))
     const hidden =
       parentHidden ||
-      isWithin(path, '/infra') ||
+      (isWithin(path, '/infra') && !opsEntry) ||
       path === '/mes/face' ||
       oldHome ||
       (isSystem && !systemVisible)
@@ -144,6 +150,9 @@ export const buildMesNavigation = (routes: AppRouteRecordRaw[]): AppRouteRecordR
     if (page.path === '/mes/portal-admin') page.meta.title = '客户协同'
     navigation.push(page)
   }
+  const infra = routes.find((route) => route.path === '/infra' && !route.meta?.hidden)
+  const ops = infra && collectNavigationPages([infra]).find((page) => page.path === '/infra/ops')
+  if (ops) navigation.push(ops)
   const settingsRoot = routes.find((route) => route.path === '/system' && !route.meta?.hidden)
   const settings = settingsRoot ? collectNavigationPages([settingsRoot]) : []
   if (settings.length) {

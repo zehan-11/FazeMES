@@ -117,6 +117,22 @@ const folder = (routePath, title, children, meta = {}) => ({
   meta: { title, alwaysShow: true, ...meta },
   children
 })
+test('only an authorized ops entry appears; legacy infra pages remain hidden', () => {
+  for (const [ops, expected] of [
+    [[], []],
+    [[leaf('ops', '智能运维中心', { hidden: true })], []],
+    [[leaf('ops', '智能运维中心')], ['/infra/ops']]
+  ]) {
+    const routes = [
+      folder('/infra', '基础设施', [...ops, leaf('file', '文件'), leaf('ops-tools', '工具')])
+    ]
+    applyMesDeliveryPolicy(routes)
+    const menu = buildMesNavigation(routes)
+    assert.deepEqual(plain(menu.map((item) => item.path)), expected)
+    assert.equal(routes[0].children.at(-1).meta.hidden, true)
+  }
+})
+
 function fixture() {
   return [
     folder('/', '首页', [leaf('index', '工作台', { affix: true })], { alwaysShow: false }),
