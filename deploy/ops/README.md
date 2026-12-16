@@ -1,6 +1,6 @@
-# FazeMES 智能运维中心 · 第三阶段
+# FazeMES 智能运维中心 · 第四阶段
 
-登录 [智能运维中心](http://127.0.0.1:5186/infra/ops)，可查看主机、JVM、Druid、Redis 的最新数据和历史趋势，检查本机四个服务的可用性。在「日志管理」中可以检索 Log4j2 当前文件和历史归档、追踪请求并导出脱敏记录。「环境与权限」用于复查基础依赖、运维表和当前账号权限。后台采集和独立探测均不依赖浏览器。性能统计、阈值告警、AI 诊断和报告留给后续阶段。
+登录 [智能运维中心](http://127.0.0.1:5186/infra/ops)，可查看主机、JVM、Druid、Redis 的最新数据和历史趋势，检查本机四个服务的可用性。「性能分析」提供慢接口排行、响应时间分布、请求量、错误率、SQL 统计、同期资源曲线和生产大屏的[优化实测](results/README.md)。在「日志管理」中可以检索 Log4j2 当前文件和历史归档、追踪请求并导出脱敏记录。「环境与权限」用于复查基础依赖、运维表和当前账号权限。后台采集和独立探测均不依赖浏览器。阈值告警、AI 诊断和报告留给后续阶段。
 
 ## 启动和验收
 
@@ -15,6 +15,7 @@ python -B -X utf8 .\deploy\ops\verify_monitor.py
 python -B -X utf8 .\deploy\ops\verify_logs.py
 python -B -X utf8 .\deploy\ops\test_probe.py
 python -B -X utf8 .\deploy\ops\verify_retention.py
+python -B -X utf8 .\deploy\ops\performance_report.py
 pwsh -NoProfile -File .\deploy\ops\lab.ps1 retention
 ```
 
@@ -42,8 +43,8 @@ if (!(Test-Path $maven)) { $maven = 'mvn.cmd' }
 
 | 账号 | 预期结果 |
 |---|---|
-| `opsadmin` | 显示智能运维中心，检查 4 项基础依赖、9 张表和 7 项授权。可检索、追踪、导出日志和查询已有工单分页 |
-| `opsviewer` | 可以进入运维中心，只获得 `infra:ops:monitor`，无日志页签，日志接口返回业务码 403，无权打开旧服务器监控接口 |
+| `opsadmin` | 显示智能运维中心，检查 4 项基础依赖、9 张表和 7 项授权。可查看性能分析，检索、追踪、导出日志和查询已有工单分页 |
+| `opsviewer` | 可以进入运维中心，只获得 `infra:ops:monitor`，无日志和性能页签，日志、性能接口返回业务码 403，无权打开旧服务器监控接口 |
 | `opsguest` | 登录后不显示运维菜单，直接请求基础检查接口返回业务码 403 |
 | 未登录 | 基础检查接口返回业务码 401 |
 
@@ -87,6 +88,38 @@ python -B -X utf8 .\deploy\ops\verify_monitor.py --restart after
 
 恢复后约 5 分钟内执行 `node .\deploy\ops\browser-check.cjs --recovered`，可附加检查页面上的后端正常状态、最近失败色条和异常筛选结果。超出最近 60 次检查后，页面不再显示该次中断，检查历史仍保存在独立库中。
 
+### 现场演示性能分析与大屏优化
+
+1. 以 `opsadmin` 进入「性能分析」。选择 15 分钟、1 小时或 6 小时，在「慢接口排行」按 P95、最慢耗时、错误率、请求数或每请求 SQL 排序。点击接口路径查看该接口的分位数、QPS、错误分类和慢请求数量。左图可切换衡量指标，右图可切换 CPU、内存与堆、连接池使用率和 GC 耗时。
+2. 筛选 `/mes/dashboard/production`。点击「追踪」按追踪 ID 打开日志，在访问记录中查看业务码、请求耗时、SQL 次数、执行时间和异常数。该按钮还需要日志权限。日志原件可能已过期，查不到时可重新发起请求。
+3. 打开「优化实测」，切换 1、10、30、50 并发，查看同一组测试的前后结果。弹窗读取已验收的实验存档，实时曲线读取当前实例。即使日常日志已轮转，仍可展示实验数据。[测试条件、原始数据和对照图](results/README.md) 随仓库保存。
+4. 借助下面两条命令在独立库产生可复查的请求，运行后在页面刷新。第一条只在首次执行时新增 `OPS4-` 测试样本，含 25 张开工工单、73 行物料需求、专用物料和相关库存、预留及领退料记录。仅适用于独立测试库自带的基础数据。脚本检查 MySQL 端口、数据目录、保留 ID 范围及来源，遇到冲突中止，已有记录不会被覆盖。
+
+```powershell
+python -B -X utf8 .\deploy\ops\performance_data.py
+python -B -X utf8 .\deploy\ops\verify_performance.py
+```
+
+### 复现 JMeter 对照实验
+
+只查看已提交数据时运行 `python -B -X utf8 deploy/ops/performance_report.py` 即可。这个检查无需登录、联网或启动数据库。完整重测需先准备上述样本和 JMeter 5.6.3。JMeter 路径可通过 `JMETER_HOME` 指定，默认 `D:\soft\apache-jmeter-5.6.3`。确认已启动独立前端、数据库和探测器，测试期间不要并行编译、改动业务样本或人工发起压测。重启仅影响独立后端。
+
+```powershell
+$run = 'dashboard-' + (Get-Date -Format yyyyMMdd-HHmmss)
+pwsh -NoProfile -File .\deploy\ops\lab.ps1 restart-backend -LegacyDashboard
+try {
+    python -B -X utf8 .\deploy\ops\benchmark.py before --run $run
+    if ($LASTEXITCODE) { throw 'Baseline failed' }
+} finally {
+    pwsh -NoProfile -File .\deploy\ops\lab.ps1 restart-backend
+}
+python -B -X utf8 .\deploy\ops\benchmark.py after --run $run
+if ($LASTEXITCODE) { throw 'Optimized run failed' }
+python -B -X utf8 .\deploy\ops\performance_report.py --generate $run
+```
+
+两组都使用同一个运维 JAR。旧算法仅在运维开关和基准对照开关均打开时生效，普通启动默认使用批量计算。每档预热 30 秒，按完成时间划分三个连续的 60 秒窗口。并发负载集中于生产大屏，工单分页和详情用于业务一致性校验。参见 [测试计划](dashboard.jmx)、[运行器](benchmark.py) 和 [统计程序](performance_report.py)。本机临时会话由运行器传给 JMeter 子进程。原始 JTL 和日志仅保存在忽略目录 `.runtime/ops/benchmarks/<run>/`。统计程序输出到新的 `report/`，不会覆盖仓库中的验收数据。
+
 ### 现场演示一次请求的异常追踪
 
 1. 用 `opsadmin` 打开「日志管理」。在仓库根目录运行 `python -B -X utf8 .\deploy\ops\verify_logs.py`。脚本会用正确指标、无效指标分别查询一次历史数据，不改业务数据。可随时重跑，最新一次验证摘要保存在 `.runtime/ops/logs-verified.json`。
@@ -112,11 +145,23 @@ pwsh -NoProfile -File .\deploy\ops\lab.ps1 restart-backend
 | 数据 | 清理规则 |
 |---|---|
 | 当前测试租户和实例的主机及连接池原始记录 | 超过 24 小时清理 |
-| 对应的分钟汇总 | 超过 30 天清理 |
+| 对应的分钟汇总及接口性能分钟统计 | 超过 30 天清理 |
 | 本机四项服务的检查结果 | 超过 7 天清理 |
 | `.runtime/ops/logs/archive/` 下五类指定格式的归档 | 超过 7 天清理。合计超过 200 MiB 时从最旧的文件开始清到限额内，近期文件也可能提前清理 |
 
 默认按天或单文件达到 10 MiB 滚动，原文件转存为 `类别-yyyy-MM-dd-序号.log`。200 MiB 是每次清理时检查的归档合计值，清理间隔内可以暂时超出。正在写入的文件、其他日志、业务数据、告警表和已导出的报告均不在清理范围内。需要保留某次演示原始记录时提前导出。独立探测器不连接组员的库或日志目录。
+
+### 第四阶段本机验收记录
+
+2026 年 12 月 16 日，Windows 独立实例。性能数据与代码一起交付，日常日志清理不影响离线复核。
+
+| 检查 | 实测结果 |
+|---|---|
+| 构建与自动化 | Maven 运维包、Vite 本地构建、运维页面类型检查、ESLint 通过。Java 41 项、探测与清理 8 项、导航 23 项通过 |
+| 性能统计 | 15 分钟、1 小时和 6 小时均可按接口查看趋势，P95 排序、错误分类、SQL 归属、匿名和越权拒绝、后台写库均通过。首次切换算法前的 39,100 次大屏请求（含预热与校验）重启后仍能查回 |
+| 实际优化 | 共核对 157,496 次正式请求、280 条资源采样。4 档每请求 SQL 均由 207 降到 16，平均响应时间均下降。30 并发的 P95 由 403 升至 461 毫秒，分段数据和其他指标见[实验结果](results/README.md) |
+| 归档追踪 | 压测后归档超过 100 MiB，旧扫描上限漏掉了早期请求的访问记录。使用完整 ID 查询同一条耗时 1,755 毫秒的请求，修复后查回运行、访问和慢请求三类记录。对照实验后只改动后端的日志检索路径，复查大屏算法和性能采集类的编译结果未变 |
+| 清理 | 临时表中清理 6 条过期记录，保留 14 条近期或范围外记录。探测器载入新规则时，本机待清理记录与归档均为 0 |
 
 ### 第三阶段本机验收记录
 
@@ -175,13 +220,27 @@ pwsh -NoProfile -File .\deploy\ops\lab.ps1 restart-backend
 | `source`、`archive` | `active`、`archive`、`all`，默认查两者。文件名从返回的 `archives` 中选取，禁止传路径 |
 | `from`、`to`、`pageNo`、`pageSize` | 起止时间为毫秒，含两端。页码从 1 开始，默认 20 条，每页最多 100 条。翻页可用上次响应的 `until` 固定截止时间 |
 
-返回的 `data` 包含 `rows[{file,entry}]`、`total`、`archives`、`instance`、`until`、`limit`、`partial`、`skipped`。每次最多扫描 128 个文件或 64 MiB，优先最近更新的文件。遇到截断、不可读或损坏记录时 `partial` 为真，`total` 仅表示已扫描部分的匹配数量。分页最多浏览 5000 条，导出最多取最新 1000 条，页面将脱敏结果保存为 JSON。
+返回的 `data` 包含 `rows[{file,entry}]`、`total`、`archives`、`instance`、`until`、`limit`、`partial`、`skipped`。每次最多扫描 128 个文件，优先最近更新的文件。常规查询最多读取 64 MiB，指定完整追踪 ID 时最多读取 256 MiB，覆盖默认归档和当前文件的通常容量。精确追踪先跳过不含目标 ID 的标准日志行，再解析并校验候选记录的实例、字段和 ID。遇到截断、不可读或解析失败时 `partial` 为真，`total` 仅表示已扫描部分的匹配数量。分页最多浏览 5000 条，导出最多取最新 1000 条，页面将脱敏结果保存为 JSON。
 
 接口由 `fazemes.ops.enabled` 显式启用，并要求配置 `fazemes.ops.instance-id`。原有配置默认未开启。登录账号所属租户和当前有效租户必须与 `fazemes.ops.tenant-id` 一致，独立环境为 1。数据库或 Redis 故障可能同时影响登录与鉴权，无法获取接口结果时页面会显示检查失败。
 
+### 性能接口
+
+`GET /admin-api/infra/ops/performance?range=15m` 要求同时持有 `infra:ops:monitor`、`infra:ops:performance` 并通过当前租户校验。范围支持 `15m`、`1h`、`6h`，含当前未结束的分钟。精确选择一个接口时同时传 `method` 和 `route`，例如 `GET` 和 `/admin-api/mes/dashboard/production`。单接口过滤只作用于摘要和趋势，仍保留全部排行及同期主机资源，便于切换。
+
+| 字段 | 计算口径 |
+|---|---|
+| `summary`、`ranking`、`trend` | 统计摘要、按 P95 降序的接口、每分钟趋势。请求过滤器记录当前租户管理端和应用端请求，排除性能页本身的轮询。仅用受信路由模板和固定方法，未知路由合并到 `/unmapped` |
+| `qps`、`avgMs`、`p50`、`p95`、`p99`、`maxMs` | 请求量除以窗口实际秒数。以毫秒统计服务端延迟，合并各分钟频数后按最近秩求分位。没有请求的分钟不补虚构耗时 |
+| `errorRate`、`systemErrors`、`businessErrors`、`denied` | HTTP 或业务码 5xx 优先计系统错误，401/403 单列为拒绝，其他 HTTP 4xx 或非零业务码计业务失败，未处理的异常计系统错误。三类互斥，总失败数除以请求量得到百分比 |
+| `slowRequests`、`worstTrace` | 按请求发生时的慢请求阈值计数，记录最大耗时对应的追踪 ID。历史窗口可能包含不同启动配置下的请求 |
+| `sqlCount`、`sqlMs`、`sqlErrors` | Druid StatFilter 回调统计请求线程的 JDBC 执行次数、执行耗时和失败次数，覆盖当前开启统计的连接池。SQL 时间不含连接池等待、对象映射或其他线程的异步任务。统计中不保存 SQL 文本及参数 |
+| `resources` | 复用真实 5 秒采样。CPU、物理内存和堆为分钟均值，连接数与池占用率为峰值，GC 用时为有效增量之和。曲线用于时间对照，无法归因到单个请求 |
+| `sinceStart`、`delayed`、`dropped` | Micrometer 统计本次启动的请求数。独立线程每 5 秒将分钟统计写入原有 `infra_ops_api_statistics`，查询合并待写入部分。写入失败时暂存重试，最多保留 8192 个待写入分组，超过后计入丢弃数。强制中断进程可能丢失尚未写库的末批数据 |
+
 ## 独立开发边界
 
-- 现有业务模块、原 `/infra` 维护入口及其他账号的授权保持原样。新入口只从后端授权路由中选取。独立脚本没有加入共享环境的自动迁移。
+- 业务模块仅优化生产大屏缺料计数的读取路径。原齐套详情、库存操作、业务接口返回结构、`/infra` 维护入口和账号授权保持原样。新入口只从后端授权路由中选取。独立脚本没有加入共享环境的自动迁移。
 - 不读取现有数据库备份或账号，不启动定时设备任务，不接入外部模型。普通业务回归使用仓库内自带的样例数据。
 - A 的多实例、Nginx、RabbitMQ，B 的读写路由、复制延迟，以及 C 的最终导航与样式均留待联调。本阶段只验证本机探测目标，新增服务时需同时实现受控探测逻辑与注册配置。
 - 后续集中部署前，需核对 `/infra` 父菜单 ID 2 和预留 ID 981600–981606，按目标环境单独配置权限。禁止把实验室的本机配置、账号或数据库初始化流程复制到共享环境。

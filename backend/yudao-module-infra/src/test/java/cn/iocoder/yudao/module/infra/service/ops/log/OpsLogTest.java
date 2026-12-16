@@ -23,7 +23,7 @@ class OpsLogTest {
     private OpsLogEntry entry(long time, String instance) {
         return new OpsLogEntry(time, "error", "WARN", instance, "ops.error", "请求异常",
                 TRACE, "GET", "/admin-api/infra/ops/history", "OpsController#series", 200, 400, 17L,
-                "ServiceException", "ServiceException", List.of("OpsController.series:31"));
+                "ServiceException", "ServiceException", List.of("OpsController.series:31"), null, null, null);
     }
 
     @Test
@@ -52,6 +52,19 @@ class OpsLogTest {
     }
 
     @Test
+    void tracePrefilterCannotMistakeAnotherFieldForTheRequestId(@TempDir Path root) throws Exception {
+        String original = new ObjectMapper().writeValueAsString(entry(1, "node"));
+        String collision = original.replace(TRACE, "b".repeat(32)).replace("ops.error", TRACE);
+        Files.writeString(root.resolve("error.log"), original + "\n" + collision + "\n"
+                + original.replace(TRACE, "c".repeat(32)) + "\n");
+        var result = new OpsLogSearch(root.toString(), "node").search(new OpsLogSearch.Query(
+                null, null, null, null, null, TRACE, "all", null, null, null, 1, 10), false);
+        assertEquals(1, result.total());
+        assertEquals(TRACE, result.rows().get(0).entry().traceId());
+        assertFalse(result.partial());
+    }
+
+    @Test
     void rejectsInvalidFileAndPagination(@TempDir Path root) {
         var search = new OpsLogSearch(root.toString(), "node");
         assertThrows(ServiceException.class, () -> search.search(new OpsLogSearch.Query(
@@ -67,7 +80,7 @@ class OpsLogTest {
         assertFalse(OpsLogEntry.frames(error).isEmpty());
         var record = new OpsLogEntry(1, "error", "ERROR", "node", "ops.error", error.toString(), TRACE,
                 "GET", "/endpoint?key=sensitive-marker", null, 500, 500, 12L, error.getClass().getName(),
-                OpsLogEntry.rootType(error), List.of("bad\nsensitive-marker"));
+                OpsLogEntry.rootType(error), List.of("bad\nsensitive-marker"), null, null, null);
         assertFalse(record.toString().contains("sensitive-marker"));
         assertNull(record.route());
         assertTrue(record.stack().isEmpty());
@@ -75,7 +88,8 @@ class OpsLogTest {
 
     @Test
     void usesFreshRequestIdsAndRestoresCallerContextOnFailure() throws Exception {
-        var filter = new OpsRequestLog(1, 1000);
+        var filter = new OpsRequestLog(1, 1000, org.mockito.Mockito.mock(
+                cn.iocoder.yudao.module.infra.service.ops.performance.OpsPerformance.class));
         var response = new MockHttpServletResponse();
         var request = new MockHttpServletRequest();
         request.setServletPath("/admin-api/infra/ops/history");

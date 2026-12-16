@@ -26,6 +26,8 @@ public class OpsLogSearch {
     private static final Pattern ARCHIVE = Pattern.compile(
             "(application|error|access|alert|performance)-\\d{4}-\\d{2}-\\d{2}-\\d{1,12}\\.log");
     private static final long BUDGET = 64L * 1024 * 1024;
+    // An exact ID must cover the normal retention set (200 MiB archives + five active 10 MiB files).
+    private static final long TRACE_BUDGET = 256L * 1024 * 1024;
     private static final int EXPORT_LIMIT = 1000;
     private final Path directory;
     private final String instance;
@@ -105,8 +107,9 @@ public class OpsLogSearch {
         int skipped = 0;
         long bytes = 0;
         int scanned = 0;
+        long budget = trace.isEmpty() ? BUDGET : TRACE_BUDGET;
         for (FileInfo file : files) {
-            if (++scanned > 128 || (bytes += file.size) > BUDGET) {
+            if (++scanned > 128 || (bytes += file.size) > budget) {
                 partial = true;
                 break;
             }
@@ -118,6 +121,10 @@ public class OpsLogSearch {
                         skipped++;
                         continue;
                     }
+                    // Log4j2 writes lower-case hex IDs literally. Skip decoding unrelated events but
+                    // still validate the complete record, tenant instance and ID for every candidate.
+                    if (!trace.isEmpty() && line.startsWith("{\"time\":") && line.endsWith("}")
+                            && !line.contains(trace) && !line.contains("\\u")) continue;
                     OpsLogEntry entry;
                     try {
                         entry = JSON.readValue(line, OpsLogEntry.class);

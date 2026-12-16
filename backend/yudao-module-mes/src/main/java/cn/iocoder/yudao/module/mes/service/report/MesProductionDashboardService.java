@@ -13,6 +13,9 @@ import java.util.*;
 public class MesProductionDashboardService {
     @Resource private JdbcTemplate jdbc;
     @Resource private MesProKittingService kittingService;
+    // The private lab can run both algorithms against the same JVM build for the A/B test.
+    @org.springframework.beans.factory.annotation.Value("#{'${fazemes.ops.enabled:false}' == 'true' and '${fazemes.ops.benchmark-legacy:false}' == 'true'}")
+    private boolean benchmarkLegacy;
     @Resource private MesDashboardRegionService regionService;
     private record Scope(String sql,List<Object> args) {}
     private Scope scope(String alias,Long workshop,Long station,long tenant) {
@@ -66,7 +69,9 @@ public class MesProductionDashboardService {
         result.put("date",date);result.put("updatedAt",LocalDateTime.now());
         result.put("availability",availability(workshop,station,LocalDate.now()));
         result.put("regionalDistribution",regionService.distribution(workshop,station,date));
-        result.put("shortageAvailable",true);result.put("shortageWorkOrderCount",kittingService.board(null,true).size());
+        result.put("shortageAvailable",true);
+        result.put("shortageWorkOrderCount", benchmarkLegacy
+                ? kittingService.board(null,true).size() : kittingService.shortageOrderCount());
         result.put("basis","产量与合格率：所选日期已完成报工（feedback_time，状态4）；目标：当日交叠工序任务数量；待检/安灯：该日结束前创建且当前未关闭记录；设备：当前台账状态。缺料：全厂当前未结工单齐套分析，与日期、车间、工位筛选无关。数量跨产品时不统一计量单位。");
         return MesReportTimeFormat.isoResponse(result);
     }

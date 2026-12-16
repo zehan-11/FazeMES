@@ -19,6 +19,8 @@ def windows():
             yield f"{table}_{interval}s", f"""infra_ops_{table}_snapshot
                 WHERE tenant_id=1 AND instance_id='{INSTANCE}' AND interval_seconds={interval}
                 AND sampled_at < NOW(3) - INTERVAL {cutoff}"""
+    yield "api_60s", f"""infra_ops_api_statistics
+        WHERE tenant_id=1 AND instance_id='{INSTANCE}' AND window_start < NOW(3) - INTERVAL 30 DAY"""
     yield "service_check", f"""infra_ops_service_check
         WHERE tenant_id=1 AND service_id IN (SELECT id FROM infra_ops_service
             WHERE tenant_id=1 AND instance_id IN ({services}))

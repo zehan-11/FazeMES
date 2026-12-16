@@ -41,10 +41,10 @@ class ProbeTests(unittest.TestCase):
     @patch("retention.mysql", return_value=True)
     @patch("retention.query")
     def test_retention_only_counts_expired_samples(self, query, _mysql):
-        query.return_value = "metric_5s\t2\nmetric_60s\t1\ndatabase_10s\t4\ndatabase_60s\t3\nservice_check\t5"
-        self.assertEqual(sum(retention.counts().values()), 15)
+        query.return_value = "metric_5s\t2\nmetric_60s\t1\ndatabase_10s\t4\ndatabase_60s\t3\napi_60s\t1\nservice_check\t5"
+        self.assertEqual(sum(retention.counts().values()), 16)
         statement = query.call_args.args[0]
-        self.assertEqual(statement.count("COUNT(*)"), 5)
+        self.assertEqual(statement.count("COUNT(*)"), 6)
         self.assertNotRegex(statement, r"(?i)\b(DELETE|UPDATE|TRUNCATE|DROP|INSERT)\b")
         for window in ("24 HOUR", "30 DAY", "7 DAY"):
             self.assertIn("INTERVAL " + window, statement)
@@ -78,12 +78,12 @@ class ProbeTests(unittest.TestCase):
                 self.assertEqual(retention.enforce(), {"rows": 0, "archives": 0})
 
     @patch("retention.expired_archives", return_value=[])
-    @patch("retention.query", side_effect=["2000", "1", "1"])
+    @patch("retention.query", side_effect=["2000", "1", "1", "1"])
     @patch("retention.counts", return_value={"metric_5s": 2001, "metric_60s": 0, "database_10s": 0,
-                                            "database_60s": 0, "service_check": 1})
+                                            "database_60s": 0, "api_60s": 1, "service_check": 1})
     def test_retention_limits_every_write_to_an_expired_lab_scope(self, _counts, query, _archives):
-        self.assertEqual(retention.enforce(), {"rows": 2002, "archives": 0})
-        self.assertEqual(query.call_count, 3)
+        self.assertEqual(retention.enforce(), {"rows": 2003, "archives": 0})
+        self.assertEqual(query.call_count, 4)
         for call in query.call_args_list:
             sql = call.args[0]
             self.assertIn("tenant_id=1", sql)

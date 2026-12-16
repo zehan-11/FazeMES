@@ -232,6 +232,14 @@
           >
           <dt v-if="selected.entry.handler">处理方法</dt
           ><dd v-if="selected.entry.handler">{{ selected.entry.handler }}</dd>
+          <template v-if="selected.entry.sqlCount != null">
+            <dt>SQL 执行</dt>
+            <dd
+              >{{ selected.entry.sqlCount }} 次 ·
+              {{ ((selected.entry.sqlMicros ?? 0) / 1000).toFixed(2) }} ms · 异常
+              {{ selected.entry.sqlErrors }} 次</dd
+            >
+          </template>
         </dl>
         <template v-if="selected.entry.traceId">
           <h3>请求链路</h3>
@@ -276,6 +284,7 @@ import {
 } from '@/api/infra/ops'
 import { formatDate } from '@/utils/formatTime'
 import { ElMessage } from 'element-plus'
+const props = defineProps<{ initialTrace?: string }>()
 const categories: Record<string, string> = {
   '': '全部日志',
   application: '运行',
@@ -418,6 +427,10 @@ const stop = () => {
 }
 onMounted(() => {
   start()
+  if (props.initialTrace) {
+    advanced.value = true
+    draft.value.traceId = props.initialTrace
+  }
   apply()
 })
 onActivated(start)

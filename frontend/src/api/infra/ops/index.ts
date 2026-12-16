@@ -87,6 +87,9 @@ export interface LogEntry {
   route?: string
   handler?: string
   durationMs?: number
+  sqlCount?: number
+  sqlMicros?: number
+  sqlErrors?: number
   httpStatus?: number
   code?: number
   exception?: string
@@ -114,3 +117,59 @@ export const searchOpsLogs = (data: LogQuery): Promise<LogPage> =>
   request.post({ url: '/infra/ops/logs/search', data })
 export const exportOpsLogs = (data: LogQuery): Promise<LogPage> =>
   request.post({ url: '/infra/ops/logs/export', data })
+
+export interface ApiSummary {
+  requests: number
+  qps: number
+  avgMs: number
+  p50: number
+  p95: number
+  p99: number
+  maxMs: number
+  systemErrors: number
+  businessErrors: number
+  denied: number
+  errorRate: number
+  slowRequests: number
+  sqlCount: number
+  sqlPerRequest: number
+  sqlMs: number
+  sqlMsPerRequest: number
+  sqlErrors: number
+  worstTrace?: string
+}
+
+export interface ApiRoute {
+  method: string
+  route: string
+}
+
+export interface ApiResource {
+  at: number
+  samples: number
+  cpu?: number
+  processCpu?: number
+  memory?: number
+  heap?: number
+  connections?: number
+  poolUsage?: number
+  gcMillis?: number
+}
+
+export interface PerformanceView {
+  instance: string
+  from: number
+  to: number
+  slowMs: number
+  legacyDashboard: boolean
+  delayed: boolean
+  dropped: number
+  sinceStart: number
+  summary: ApiSummary
+  ranking: (ApiRoute & { stats: ApiSummary })[]
+  trend: { at: number; stats?: ApiSummary }[]
+  resources: ApiResource[]
+}
+
+export const getPerformance = (range: string, selected?: ApiRoute): Promise<PerformanceView> =>
+  request.get({ url: '/infra/ops/performance', params: { range, ...selected } })

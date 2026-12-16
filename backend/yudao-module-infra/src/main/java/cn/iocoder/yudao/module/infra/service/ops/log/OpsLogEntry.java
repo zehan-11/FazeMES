@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
 public record OpsLogEntry(long time, String category, String level, String instance, String logger,
                           String message, String traceId, String method, String route, String handler,
                           Integer httpStatus, Integer code, Long durationMs, String exception,
-                          String rootCause, List<String> stack) {
+                          String rootCause, List<String> stack, Long sqlCount, Long sqlMicros, Long sqlErrors) {
 
     public static final Set<String> CATEGORIES = Set.of("application", "access", "error", "performance", "alert");
     public static final Set<String> LEVELS = Set.of("TRACE", "DEBUG", "INFO", "WARN", "ERROR", "FATAL");
@@ -35,14 +35,22 @@ public record OpsLogEntry(long time, String category, String level, String insta
         }
         logger = safe(logger, SYMBOL);
         traceId = safe(traceId, TRACE);
-        method = method != null && VERBS.contains(method) ? method : null;
-        route = safe(route, PATH);
+        method = safeMethod(method);
+        route = safeRoute(route);
         handler = safe(handler, SYMBOL);
         exception = safe(exception, SYMBOL);
         rootCause = safe(rootCause, SYMBOL);
         stack = stack == null ? List.of() : stack.stream().filter(s -> safe(s, SYMBOL) != null).limit(24).toList();
         // Reapply the same allowlist to old or externally modified archive lines on read.
         if (message == null || !EVENTS.contains(message)) message = "运行事件";
+    }
+
+    public static String safeMethod(String value) {
+        return value != null && VERBS.contains(value) ? value : null;
+    }
+
+    public static String safeRoute(String value) {
+        return safe(value, PATH);
     }
 
     private static String safe(String value, Pattern allowed) {

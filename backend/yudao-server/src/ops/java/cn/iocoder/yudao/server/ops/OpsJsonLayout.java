@@ -44,7 +44,8 @@ public final class OpsJsonLayout extends AbstractStringLayout {
                     data.getValue("traceId"), data.getValue("ops.method"), data.getValue("ops.route"),
                     data.getValue("ops.handler"), integer(data.getValue("ops.status")), integer(data.getValue("ops.code")),
                     number(data.getValue("ops.ms")), thrown == null ? null : thrown.getClass().getName(),
-                    OpsLogEntry.rootType(thrown), OpsLogEntry.frames(thrown));
+                    OpsLogEntry.rootType(thrown), OpsLogEntry.frames(thrown), number(data.getValue("ops.sqlCount")),
+                    number(data.getValue("ops.sqlMicros")), number(data.getValue("ops.sqlErrors")));
             return JSON.writeValueAsString(entry) + "\n";
         } catch (JsonProcessingException | RuntimeException ignored) {
             // Fail closed. Do not let a malformed external log message escape via a fallback layout.

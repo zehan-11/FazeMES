@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.common.enums.WebFilterOrderEnum;
 import cn.iocoder.yudao.framework.common.util.monitor.TracerUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.framework.web.core.util.WebFrameworkUtils;
+import cn.iocoder.yudao.module.infra.service.ops.performance.OpsPerformance;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -48,11 +49,13 @@ public class OpsRequestLog extends OncePerRequestFilter implements WebMvcConfigu
     private static final Logger SLOW = LoggerFactory.getLogger("ops.performance");
     private final long tenant;
     private final long slowMs;
+    private final OpsPerformance performance;
     private volatile Set<String> registeredPaths = Set.of();
 
     public OpsRequestLog(@Value("${fazemes.ops.tenant-id:1}") long tenant,
-                         @Value("${fazemes.ops.slow-ms:1000}") long slowMs) {
+                         @Value("${fazemes.ops.slow-ms:1000}") long slowMs, OpsPerformance performance) {
         this.tenant = tenant;
+        this.performance = performance;
         this.slowMs = Math.max(1, slowMs);
     }
 
@@ -81,6 +84,7 @@ public class OpsRequestLog extends OncePerRequestFilter implements WebMvcConfigu
         String upstream = TracerUtils.getTraceId();
         String traceId = upstream.isBlank() ? UUID.randomUUID().toString().replace("-", "") : upstream;
         try {
+            performance.begin();
             MDC.put("traceId", traceId);
             MDC.put("ops.method", req.getMethod());
             if (registeredPaths.contains(req.getServletPath())) MDC.put("ops.route", req.getServletPath());
@@ -97,6 +101,7 @@ public class OpsRequestLog extends OncePerRequestFilter implements WebMvcConfigu
                 finish(req, res, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
             }
         } finally {
+            performance.clear();
             if (previous == null) MDC.clear();
             else MDC.setContextMap(previous);
         }
@@ -135,6 +140,17 @@ public class OpsRequestLog extends OncePerRequestFilter implements WebMvcConfigu
         MDC.put("ops.status", Integer.toString(status));
         MDC.put("ops.ms", Long.toString(duration));
         if (code != null) MDC.put("ops.code", code.toString());
+        try {
+            var sql = performance.finish(request.getMethod(), MDC.get("ops.route"), status, code,
+                    failure != null, duration, MDC.get("traceId"));
+            if (sql != null) {
+                MDC.put("ops.sqlCount", Long.toString(sql.count()));
+                MDC.put("ops.sqlMicros", Long.toString(sql.micros()));
+                MDC.put("ops.sqlErrors", Long.toString(sql.errors()));
+            }
+        } catch (RuntimeException metricsFailure) {
+            APPLICATION.warn("Request observation failed", metricsFailure);
+        }
         boolean serverError = status >= 500 || (code != null && code >= 500 && code < 600)
                 || (failure != null && code == null);
         if (serverError) {
