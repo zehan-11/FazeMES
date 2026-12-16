@@ -1,0 +1,90 @@
+name: fazemes-jzh
+x-db-url: &db-url jdbc:mysql://mysql:3306/yudao_mes?allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=Asia/Shanghai
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: yudao_mes
+      MYSQL_USER: fazemes
+      MYSQL_PASSWORD: ${MES_DB_PASSWORD:?set MES_DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MES_ROOT_PASSWORD:?set MES_ROOT_PASSWORD}
+      TZ: Asia/Shanghai
+    volumes:
+      - database:/var/lib/mysql
+      - ./.build/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql --protocol=tcp -h127.0.0.1 -ufazemes yudao_mes -e 'SELECT 1 FROM mes_pro_event LIMIT 1'"]
+      interval: 5s
+      timeout: 4s
+      retries: 60
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 30
+  rabbitmq:
+    image: rabbitmq:4.4-management
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: fazemes
+      RABBITMQ_DEFAULT_PASS: ${MES_MQ_PASSWORD:?set MES_MQ_PASSWORD}
+    ports:
+      - "127.0.0.1:15672:15672"
+    volumes:
+      - messages:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 7s
+      retries: 30
+  server:
+    build: ./.build/server
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      SPRING_DATASOURCE_DYNAMIC_DATASOURCE_MASTER_URL: *db-url
+      SPRING_DATASOURCE_DYNAMIC_DATASOURCE_MASTER_USERNAME: fazemes
+      SPRING_DATASOURCE_DYNAMIC_DATASOURCE_MASTER_PASSWORD: ${MES_DB_PASSWORD:?set MES_DB_PASSWORD}
+      SPRING_DATASOURCE_DYNAMIC_DATASOURCE_SLAVE_URL: *db-url
+      SPRING_DATASOURCE_DYNAMIC_DATASOURCE_SLAVE_USERNAME: fazemes
+      SPRING_DATASOURCE_DYNAMIC_DATASOURCE_SLAVE_PASSWORD: ${MES_DB_PASSWORD:?set MES_DB_PASSWORD}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_BOOT_ADMIN_CLIENT_ENABLED: "false"
+      SPRING_DATASOURCE_DRUID_STATVIEWSERVLET_ENABLED: "false"
+      YUDAO_SECURITY_MOCKENABLE: "false"
+      MES_DV_TASKS_ENABLED: "false"
+      FAZEMES_EVENTS_ENABLED: "true"
+      FAZEMES_STATISTICS_HOST: statistics
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health
+    depends_on:
+      mysql: { condition: service_healthy }
+      redis: { condition: service_healthy }
+  statistics:
+    build: ./.build/statistics
+    environment:
+      JAVA_TOOL_OPTIONS: -Djava.rmi.server.hostname=statistics
+      SPRING_DATASOURCE_URL: *db-url
+      SPRING_DATASOURCE_USERNAME: fazemes
+      SPRING_DATASOURCE_PASSWORD: ${MES_DB_PASSWORD:?set MES_DB_PASSWORD}
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_USERNAME: fazemes
+      SPRING_RABBITMQ_PASSWORD: ${MES_MQ_PASSWORD:?set MES_MQ_PASSWORD}
+      STATISTICS_MESURL: http://server:48080/admin-api
+      STATISTICS_THRESHOLD: ${MES_THRESHOLD:-95}
+      STATISTICS_QUALITYENABLED: ${MES_QUALITY_ENABLED:-true}
+      FAZEMES_EVENTS_ENABLED: "true"
+    depends_on:
+      mysql: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+  web:
+    build: ./.build/web
+    ports:
+      - "127.0.0.1:${MES_WEB_PORT:-5185}:80"
+    depends_on: [server]
+volumes:
+  database:
+  redis:
+  messages:
