@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Configuration status="WARN">
+    <Properties>
+        <Property name="dir">${sys:fazemes.ops.log-dir:-logs}</Property>
+        <Property name="node">${spring:fazemes.ops.instance-id:-ops-local-01}</Property>
+        <Property name="rollSize">${sys:fazemes.ops.roll-size:-10 MB}</Property>
+    </Properties>
+    <Appenders>
+        <Console name="console" target="SYSTEM_OUT">
+            <OpsJsonLayout category="application" instance="${node}"/>
+        </Console>
+        <RollingFile name="application" fileName="${dir}/application.log"
+                     filePattern="${dir}/archive/application-%d{yyyy-MM-dd}-%i.log">
+            <OpsJsonLayout category="application" instance="${node}"/>
+            <Policies>
+                <TimeBasedTriggeringPolicy interval="1" modulate="true"/>
+                <SizeBasedTriggeringPolicy size="${rollSize}"/>
+            </Policies>
+            <DefaultRolloverStrategy fileIndex="nomax"/>
+        </RollingFile>
+        <RollingFile name="access" fileName="${dir}/access.log"
+                     filePattern="${dir}/archive/access-%d{yyyy-MM-dd}-%i.log">
+            <OpsJsonLayout category="access" instance="${node}"/>
+            <Policies>
+                <TimeBasedTriggeringPolicy interval="1" modulate="true"/>
+                <SizeBasedTriggeringPolicy size="${rollSize}"/>
+            </Policies>
+            <DefaultRolloverStrategy fileIndex="nomax"/>
+        </RollingFile>
+        <RollingFile name="error" fileName="${dir}/error.log"
+                     filePattern="${dir}/archive/error-%d{yyyy-MM-dd}-%i.log">
+            <OpsJsonLayout category="error" instance="${node}"/>
+            <Policies>
+                <TimeBasedTriggeringPolicy interval="1" modulate="true"/>
+                <SizeBasedTriggeringPolicy size="${rollSize}"/>
+            </Policies>
+            <DefaultRolloverStrategy fileIndex="nomax"/>
+        </RollingFile>
+        <RollingFile name="performance" fileName="${dir}/performance.log"
+                     filePattern="${dir}/archive/performance-%d{yyyy-MM-dd}-%i.log">
+            <OpsJsonLayout category="performance" instance="${node}"/>
+            <Policies>
+                <TimeBasedTriggeringPolicy interval="1" modulate="true"/>
+                <SizeBasedTriggeringPolicy size="${rollSize}"/>
+            </Policies>
+            <DefaultRolloverStrategy fileIndex="nomax"/>
+        </RollingFile>
+        <RollingFile name="alert" fileName="${dir}/alert.log"
+                     filePattern="${dir}/archive/alert-%d{yyyy-MM-dd}-%i.log">
+            <OpsJsonLayout category="alert" instance="${node}"/>
+            <Policies>
+                <TimeBasedTriggeringPolicy interval="1" modulate="true"/>
+                <SizeBasedTriggeringPolicy size="${rollSize}"/>
+            </Policies>
+            <DefaultRolloverStrategy fileIndex="nomax"/>
+        </RollingFile>
+        <Async name="asyncApplication" bufferSize="1024" blocking="true">
+            <AppenderRef ref="application"/>
+        </Async>
+    </Appenders>
+    <Loggers>
+        <!-- Request parameters and response bodies never enter the operations pipeline. -->
+        <Logger name="cn.iocoder.yudao.framework.apilog.core.interceptor.ApiAccessLogInterceptor" level="off"/>
+        <Logger name="ops.access" level="info" additivity="false"><AppenderRef ref="access"/></Logger>
+        <Logger name="ops.error" level="info" additivity="false"><AppenderRef ref="error"/></Logger>
+        <Logger name="ops.performance" level="info" additivity="false"><AppenderRef ref="performance"/></Logger>
+        <Logger name="ops.alert" level="info" additivity="false"><AppenderRef ref="alert"/></Logger>
+        <Root level="info">
+            <AppenderRef ref="console"/>
+            <AppenderRef ref="asyncApplication"/>
+            <AppenderRef ref="error" level="error"/>
+        </Root>
+    </Loggers>
+</Configuration>

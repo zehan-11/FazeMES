@@ -110,9 +110,13 @@ AND NOT EXISTS (SELECT 1 FROM infra_ops_service_check c WHERE c.tenant_id=1
 
 
 def run():
+    from retention import enforce
+
     pending = json.loads(QUEUE.read_text(encoding="ascii")) if QUEUE.exists() else []
     heartbeat = LAB / "probe.heartbeat"
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as workers:
+    cleanup = None
+    next_cleanup = 0
+    with concurrent.futures.ThreadPoolExecutor(max_workers=5) as workers:
         while True:
             start = time.monotonic()
             current = list(workers.map(measure, TARGETS))
@@ -129,6 +133,16 @@ def run():
                 temp.write_text(json.dumps(pending), encoding="ascii")
                 temp.replace(QUEUE)
             heartbeat.write_text(str(len(pending)), encoding="ascii")
+            if cleanup is not None and cleanup.done():
+                try:
+                    stats = cleanup.result()
+                    print("Retention completed:", stats, flush=True)
+                except Exception as error:
+                    print("Retention deferred:", type(error).__name__, flush=True)
+                cleanup = None
+            if not pending and cleanup is None and start >= next_cleanup:
+                next_cleanup = start + 3600
+                cleanup = workers.submit(enforce)
             time.sleep(max(0, PERIOD - (time.monotonic() - start)))
 
 

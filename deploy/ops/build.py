@@ -2,6 +2,7 @@
 import hashlib
 import os
 import subprocess
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -65,11 +66,20 @@ def backend():
         print("Packaging the isolated backend (offline)...", flush=True)
         with log.open("wb") as out:
             subprocess.run([str(mvn) if mvn.exists() else "mvn.cmd", "-B", "-ntp", "-o", "-s",
-                            ROOT / "deploy/maven-local-settings.xml", "-pl", "yudao-server", "-am",
+                            ROOT / "deploy/maven-local-settings.xml", "-Pops-log4j2", "-pl", "yudao-server", "-am",
                             "package", "-DskipTests", "-T", "2"], cwd=src, stdout=out, stderr=subprocess.STDOUT, check=True)
         if not jar.is_file():
             raise RuntimeError(f"Missing packaged backend, check {log}")
         (src.parent / "built").touch()
+    with zipfile.ZipFile(jar) as bundle:
+        paths = bundle.namelist()
+        libs = [Path(name).name for name in paths if name.startswith("BOOT-INF/lib/")]
+        if (any(name.startswith(("logback-", "log4j-to-slf4j-")) for name in libs)
+                or not all(any(name.startswith(prefix) for name in libs)
+                           for prefix in ("log4j-core-", "log4j-slf4j2-impl-"))
+                or not any(name.endswith("/Log4j2Plugins.dat") for name in paths)
+                or "BOOT-INF/classes/log4j2-spring.xml" not in paths):
+            raise RuntimeError("Ops logging provider or layout missing. Check the ops-log4j2 profile.")
     return jar
 
 

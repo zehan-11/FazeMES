@@ -3,12 +3,15 @@
     <header class="row">
       <div>
         <h1>智能运维中心</h1>
-        <p class="muted"
+        <p v-if="tab === 'logs'" class="muted"
+          >{{ overview?.instanceId || '当前实例' }} · Log4j2 分类日志</p
+        >
+        <p v-else class="muted"
           >{{ overview?.instanceId || '当前实例' }} ·
           {{ sample ? '最后采样 ' + formatDate(sample.sampledAt) : '等待读取运行数据' }}</p
         >
       </div>
-      <div v-if="tab !== 'access'" class="row actions">
+      <div v-if="tab !== 'access' && tab !== 'logs'" class="row actions">
         <el-switch v-model="automatic" active-text="每 5 秒刷新" aria-label="自动刷新" />
         <el-button :loading="manual" @click="refresh(true)"
           ><Icon v-if="!manual" icon="ep:refresh" class="mr-6px" />刷新</el-button
@@ -19,6 +22,7 @@
       <el-tab-pane v-for="(label, key) in tabs" :key="key" :label="label" :name="key" />
     </el-tabs>
     <OpsAccess v-if="tab === 'access'" />
+    <OpsLogs v-else-if="tab === 'logs' && canReadLogs" />
     <template v-else>
       <el-alert
         v-if="warning"
@@ -118,19 +122,23 @@
 <script setup lang="ts">
 import { getOpsOverview, type OpsOverview } from '@/api/infra/ops'
 import { formatDate } from '@/utils/formatTime'
+import { checkPermi } from '@/utils/permission'
 import OpsAccess from './OpsAccess.vue'
+import OpsLogs from './OpsLogs.vue'
 import OpsDatabase from './OpsDatabase.vue'
 import OpsServices from './OpsServices.vue'
 import OpsTrend from './OpsTrend.vue'
 import { bytes, duration, percent } from './format'
 
 defineOptions({ name: 'InfraOps' })
-const tabs = {
+const canReadLogs = computed(() => checkPermi(['infra:ops:log']))
+const tabs = computed(() => ({
   overview: '运行概览',
   database: '数据库与缓存',
   services: '服务状态',
+  ...(canReadLogs.value ? { logs: '日志管理' } : {}),
   access: '环境与权限'
-}
+}))
 const tab = ref('overview')
 const overview = shallowRef<OpsOverview>()
 const sample = computed(() => overview.value?.sample)
@@ -216,7 +224,10 @@ const diskUsage = (d: { total: number; usable: number }) =>
 let running = false
 let timer: number | undefined
 async function refresh(explicit = false) {
-  if (running || (!explicit && (!automatic.value || document.hidden || tab.value === 'access')))
+  if (
+    running ||
+    (!explicit && (!automatic.value || document.hidden || ['access', 'logs'].includes(tab.value)))
+  )
     return
   running = true
   manual.value = explicit

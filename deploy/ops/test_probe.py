@@ -1,5 +1,9 @@
 """Unit tests use no sockets, login sessions, database writes or target changes."""
+import os
+import tempfile
+import time
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import probe
@@ -44,6 +48,49 @@ class ProbeTests(unittest.TestCase):
         self.assertNotRegex(statement, r"(?i)\b(DELETE|UPDATE|TRUNCATE|DROP|INSERT)\b")
         for window in ("24 HOUR", "30 DAY", "7 DAY"):
             self.assertIn("INTERVAL " + window, statement)
+
+    def test_archive_selection_obeys_age_and_total_capacity(self):
+        now = retention.WEEK + 100
+        files = [(99, 1, "expired"), (100, 1, "oldest"), (now, retention.MAX_BYTES, "newest")]
+        self.assertEqual(retention.select_expired(files, now), ["expired", "oldest"])
+        self.assertEqual(retention.select_expired([(100, retention.MAX_BYTES, "boundary")], now), [])
+        self.assertIsNone(retention.ARCHIVE_NAME.fullmatch("application.log"))
+        self.assertIsNone(retention.ARCHIVE_NAME.fullmatch("server.log.2026-12-01.1.log"))
+        self.assertIsNotNone(retention.ARCHIVE_NAME.fullmatch("access-2026-12-01-1.log"))
+
+    @patch("retention.setup")
+    @patch("retention.counts", return_value={name: 0 for name, _ in retention.windows()})
+    def test_archive_cleanup_ignores_active_files_and_other_names(self, _counts, _setup):
+        with tempfile.TemporaryDirectory() as folder:
+            archive = Path(folder).resolve()
+            old = time.time() - retention.WEEK - 60
+            expired = "access-2026-12-01-1.log"
+            recent = "application-2026-12-16-1.log"
+            untouched = {"access.log", "other-2026-12-01-1.log", "report.json"}
+            for name in untouched | {expired, recent}:
+                path = archive / name
+                path.write_bytes(b"test")
+                if name != recent:
+                    os.utime(path, (old, old))
+            with patch.object(retention, "ARCHIVE", archive):
+                self.assertEqual(retention.enforce(), {"rows": 0, "archives": 1})
+                self.assertEqual({p.name for p in archive.iterdir()}, untouched | {recent})
+                self.assertEqual(retention.enforce(), {"rows": 0, "archives": 0})
+
+    @patch("retention.expired_archives", return_value=[])
+    @patch("retention.query", side_effect=["2000", "1", "1"])
+    @patch("retention.counts", return_value={"metric_5s": 2001, "metric_60s": 0, "database_10s": 0,
+                                            "database_60s": 0, "service_check": 1})
+    def test_retention_limits_every_write_to_an_expired_lab_scope(self, _counts, query, _archives):
+        self.assertEqual(retention.enforce(), {"rows": 2002, "archives": 0})
+        self.assertEqual(query.call_count, 3)
+        for call in query.call_args_list:
+            sql = call.args[0]
+            self.assertIn("tenant_id=1", sql)
+            self.assertIn(probe.INSTANCE, sql)
+            self.assertIn("NOW(3) - INTERVAL", sql)
+            self.assertRegex(sql, r"LIMIT (1|2000);")
+            self.assertNotRegex(sql, r"alert|diagnosis|report|system_|mes_")
 
 
 if __name__ == "__main__":

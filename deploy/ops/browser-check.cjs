@@ -10,7 +10,79 @@ const target = origin + '/infra/ops'
 const accounts = JSON.parse(fs.readFileSync(path.join(lab, 'accounts.local.json'), 'utf8'))
 const api = '/admin-api/infra/ops/bootstrap'
 
-async function monitor(page, home, name) {
+async function logs(page, home, token, shot) {
+  const error = await page.request.get(origin + '/admin-api/infra/ops/history?metric=unsupported', {
+    headers: { 'tenant-id': '1', Authorization: 'Bearer ' + token },
+    maxRedirects: 0
+  })
+  assert.equal((await error.json()).code, 400)
+  const id = error.headers()['x-trace-id']
+  assert.match(id, /^[a-f0-9]{32}$/)
+  const logTab = home.getByRole('tab', { name: '日志管理' })
+  await logTab.click()
+  const panel = home.locator('.log-panel')
+  const rows = panel.locator('tr.log-row')
+  await rows.first().waitFor()
+  await page.waitForFunction(() => {
+    const tag = document.querySelector('.log-row .el-tag')
+    return tag && Number(getComputedStyle(tag).opacity) > 0.8
+  })
+  await shot('-logs')
+  await panel.getByRole('button', { name: '异常', exact: true }).click()
+  await panel.getByRole('button', { name: '更多筛选' }).click()
+  await panel.getByPlaceholder('完整追踪 ID').fill(id)
+  await panel.getByPlaceholder('关键词、异常类或处理方法').fill('ServiceException')
+  const result = page.waitForResponse((r) => r.url().endsWith('/infra/ops/logs/search') &&
+    r.request().postDataJSON()?.traceId === id)
+  await panel.getByRole('button', { name: '查询', exact: true }).click()
+  assert.equal((await (await result).json()).data.total, 1)
+  await panel.getByText('匹配 1 条', { exact: false }).waitFor()
+  await rows.first().getByRole('button', { name: '追踪' }).click()
+  const detail = page.locator('.ops-log-drawer .details')
+  await detail.getByText('调用堆栈').waitFor()
+  await detail.locator('.timeline li').nth(2).waitFor()
+  assert.ok((await detail.locator('pre').innerText()).includes('OpsHistory'))
+  await page.waitForFunction(() => {
+    const tag = document.querySelector('.ops-log-drawer .timeline .el-tag')
+    return tag && Number(getComputedStyle(tag).opacity) > 0.8
+  })
+  await shot('-trace')
+  await page.keyboard.press('Escape')
+  await detail.waitFor({ state: 'hidden' })
+  const download = page.waitForEvent('download')
+  await panel.getByRole('button', { name: '导出 JSON' }).click()
+  const artifact = await download
+  assert.match(artifact.suggestedFilename(), /^ops-logs-.*\.json$/)
+  const selected = JSON.parse(fs.readFileSync(await artifact.path(), 'utf8'))
+  assert.equal(selected.length, 1)
+  assert.equal(selected[0].entry.traceId, id)
+  assert.ok(!JSON.stringify(selected).includes(token))
+  await panel.getByRole('button', { name: '重置' }).click()
+  await panel.getByText('当前及归档', { exact: true }).first().click()
+  await page.locator('.el-select-dropdown__item:visible').getByText('历史归档', { exact: true }).first().click()
+  await panel.getByRole('button', { name: '查询', exact: true }).click()
+  await panel.locator('.archive-picker').waitFor()
+  if (process.argv.includes('--archives')) {
+    await rows.first().getByText('历史归档').waitFor()
+    await shot('-archives')
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
+  const compact = panel.locator('.compact-logs button').first()
+  if (process.argv.includes('--archives')) {
+    await compact.waitFor()
+    await compact.click()
+    await detail.waitFor()
+    await page.keyboard.press('Escape')
+    await detail.waitFor({ state: 'hidden' })
+  }
+  await panel.getByRole('button', { name: '更多筛选' }).click()
+  assert.equal(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), true, 'mobile log overflow')
+  await shot('-logs-mobile')
+  await page.setViewportSize({ width: 1440, height: 920 })
+  console.log('PASS log filters, request trace, exception frames, JSON download and responsive layout')
+}
+
+async function monitor(page, home, name, token) {
   await home.locator('.trend canvas').first().waitFor()
   assert.equal(await home.locator('.reading').count(), 4)
   assert.equal(await home.locator('.service-line').count(), 4)
@@ -70,6 +142,9 @@ async function monitor(page, home, name) {
     await home.getByText('SQL 执行统计').first().waitFor()
     await home.locator('.el-table__body tr').first().waitFor()
     await shot('-database')
+    await logs(page, home, token, shot)
+  } else {
+    assert.equal(await home.getByRole('tab', { name: '日志管理' }).count(), 0)
   }
   await home.getByRole('tab', { name: '环境与权限' }).click()
 }
@@ -117,7 +192,7 @@ async function check(browser, name, count) {
     }
     await page.waitForURL(target)
     if (count) {
-      await monitor(page, home, name)
+      await monitor(page, home, name, token)
       await home.getByText('4 / 4 项通过').waitFor()
       assert.equal(await home.locator('.permission').count(), count)
       assert.equal(await home.locator('.check').count(), 4)

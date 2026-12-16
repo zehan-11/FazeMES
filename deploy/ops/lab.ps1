@@ -1,6 +1,12 @@
 #requires -Version 7.4
 [CmdletBinding()]
-param([ValidateSet('start','restart','restart-backend','restart-frontend','restart-probe','stop','status','migrate','data','probe','retention')][string]$Action='start', [switch]$KeepAlive)
+param(
+    [ValidateSet('start','restart','restart-backend','restart-frontend','restart-probe','stop','status','migrate','data','probe','retention')]
+    [string]$Action='start',
+    [switch]$KeepAlive,
+    [ValidateRange(16, 10240)][int]$LogRollKiB=10240,
+    [ValidateRange(1, 60000)][int]$SlowMs=1000
+)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath "$PSScriptRoot/../..").Path
 $lab = Join-Path $root '.runtime\ops'
@@ -168,7 +174,8 @@ if ($Action -in 'restart','restart-frontend') { Stop-OpsApp frontend }
 if ($Action -ne 'restart-frontend') {
     if ($Action -in 'restart','restart-backend') { Stop-OpsApp backend }
     Start-OpsService backend java.exe @('-Xms128m','-Xmx1250m','-Dfile.encoding=UTF-8','-Duser.timezone=Asia/Shanghai',
-        '-jar',$jar,'--spring.profiles.active=ops','--mes.dv.tasks.enabled=false')
+        "-Dfazemes.ops.log-dir=$lab\logs","-Dfazemes.ops.roll-size=$LogRollKiB KB","-Dfazemes.ops.slow-ms=$SlowMs",
+        '-jar',$jar,'--spring.profiles.active=ops','--logging.config=classpath:log4j2-spring.xml','--mes.dv.tasks.enabled=false')
 }
 if ($Action -eq 'restart-backend') {
     if ($KeepAlive) { Wait-Process -Id (Get-OpsProcess backend).Id }

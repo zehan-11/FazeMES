@@ -2,6 +2,7 @@ package cn.iocoder.yudao.framework.common.util.monitor;
 
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.SpanContext;
+import org.slf4j.MDC;
 
 /**
  * 链路追踪工具类
@@ -19,14 +20,16 @@ public class TracerUtils {
     }
 
     /**
-     * 获得链路追踪编号，直接返回 OpenTelemetry 的 TraceId。
+     * 优先使用 OpenTelemetry，独立运维环境允许回退到请求的 MDC 编号。
      * 如果不存在的话为空字符串！！！
      *
      * @return 链路追踪编号
      */
     public static String getTraceId() {
         SpanContext context = Span.current().getSpanContext();
-        return context.isValid() ? context.getTraceId() : "";
+        if (context.isValid()) return context.getTraceId();
+        String local = MDC.get("ops.method") != null ? MDC.get("traceId") : null;
+        return local == null ? "" : local;
     }
 
 }

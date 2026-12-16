@@ -28,6 +28,8 @@ import java.util.*;
 public class OpsMonitor {
 
     private static final Logger LOG = LoggerFactory.getLogger(OpsMonitor.class);
+    private static final Logger EVENTS = LoggerFactory.getLogger("ops.alert");
+    private final Set<String> unavailable = new HashSet<>();
     private final PlatformMonitorService platform;
     private final StringRedisTemplate redis;
     private final OpsHistory history;
@@ -70,6 +72,7 @@ public class OpsMonitor {
         scheduler.setThreadNamePrefix("ops-sampler-");
         scheduler.setDaemon(true);
         scheduler.initialize();
+        LoggerFactory.getLogger("ops.application").info("运维采集器已启动");
         scheduler.scheduleWithFixedDelay(this::tick, Duration.ofSeconds(5));
     }
 
@@ -92,7 +95,7 @@ public class OpsMonitor {
 
     private void warn(String source, RuntimeException ex) {
         if (System.currentTimeMillis() - lastWarning > 60_000) {
-            LOG.warn("Ops sampling failed for {} ({})", source, ex.getClass().getSimpleName());
+            LOG.warn("Ops sampling failed for {}", source, ex);
             lastWarning = System.currentTimeMillis();
         }
     }
@@ -182,6 +185,19 @@ public class OpsMonitor {
         } catch (RuntimeException ex) {
             failures.add("storage");
             warn("storage", ex);
+        }
+        for (String source : List.of("disk", "threads", "database", "redis", "storage")) {
+            boolean failed = failures.contains(source);
+            if (failed == unavailable.contains(source)) continue;
+            try (var ignored = org.slf4j.MDC.putCloseable("ops.handler", "sampler#" + source)) {
+                if (failed) {
+                    unavailable.add(source);
+                    EVENTS.warn("采集异常");
+                } else {
+                    unavailable.remove(source);
+                    EVENTS.info("采集恢复");
+                }
+            }
         }
         snapshot = new Snapshot(host.sampleTime(), diskAt, dbAt, host, Map.copyOf(metrics), pools, List.copyOf(failures));
     }
