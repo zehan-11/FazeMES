@@ -4,6 +4,7 @@ param(
     [ValidateSet('start','restart','restart-backend','restart-frontend','restart-probe','stop','status','migrate','data','probe','retention')]
     [string]$Action='start',
     [switch]$KeepAlive,
+    [switch]$LegacyDashboard,
     [ValidateRange(16, 10240)][int]$LogRollKiB=10240,
     [ValidateRange(1, 60000)][int]$SlowMs=1000
 )
@@ -38,7 +39,8 @@ function Get-OpsProcess([string]$Name) {
 function Start-OpsService($Name, $Exe, [string[]]$Arguments, $Directory=$lab, $Environment=@{}) {
     $running = Get-OpsProcess $Name
     if ($running) {
-        if (($Name -eq 'backend' -and !$running.CommandLine.Contains($jar)) -or
+        if (($Name -eq 'backend' -and (!$running.CommandLine.Contains($jar) -or
+            !$running.CommandLine.Contains("-Dfazemes.ops.benchmark-legacy=$($LegacyDashboard.IsPresent.ToString().ToLowerInvariant())"))) -or
             ($Name -eq 'frontend' -and !$running.CommandLine.Contains($ui))) {
             throw "$Name is running a different build. Run lab.ps1 restart to activate the selected sources."
         }
@@ -175,6 +177,7 @@ if ($Action -ne 'restart-frontend') {
     if ($Action -in 'restart','restart-backend') { Stop-OpsApp backend }
     Start-OpsService backend java.exe @('-Xms128m','-Xmx1250m','-Dfile.encoding=UTF-8','-Duser.timezone=Asia/Shanghai',
         "-Dfazemes.ops.log-dir=$lab\logs","-Dfazemes.ops.roll-size=$LogRollKiB KB","-Dfazemes.ops.slow-ms=$SlowMs",
+        "-Dfazemes.ops.benchmark-legacy=$($LegacyDashboard.IsPresent.ToString().ToLowerInvariant())",
         '-jar',$jar,'--spring.profiles.active=ops','--logging.config=classpath:log4j2-spring.xml','--mes.dv.tasks.enabled=false')
 }
 if ($Action -eq 'restart-backend') {

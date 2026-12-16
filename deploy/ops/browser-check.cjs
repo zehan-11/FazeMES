@@ -82,6 +82,65 @@ async function logs(page, home, token, shot) {
   console.log('PASS log filters, request trace, exception frames, JSON download and responsive layout')
 }
 
+async function performance(page, home, token, shot) {
+  const route = '/admin-api/mes/dashboard/production'
+  const response = await page.request.get(origin + route + '?date=2026-12-16', {
+    headers: { 'tenant-id': '1', Authorization: 'Bearer ' + token },
+    maxRedirects: 0
+  })
+  assert.equal((await response.json()).code, 0)
+  const tab = home.getByRole('tab', { name: '性能分析' })
+  await tab.click()
+  const panel = home.locator('.performance')
+  await panel.locator('.charts canvas').nth(1).waitFor()
+  await panel.locator('.tools .el-switch').click()
+  await panel.locator('.rank').first().waitFor()
+  assert.equal(await panel.locator('.reading').count(), 4)
+  await shot('-performance')
+  await panel.getByText('1 小时', { exact: true }).click()
+  await panel.getByPlaceholder('筛选接口路径').fill(route)
+  await panel.locator('.rank .path').first().click()
+  await panel.locator('h2').filter({ hasText: 'GET ' + route }).waitFor()
+  await panel.locator('.charts canvas').nth(1).waitFor()
+  await panel.getByText('CPU 使用率', { exact: true }).first().click()
+  await page.locator('.el-select-dropdown__item:visible').getByText('GC 耗时', { exact: true }).click()
+  await shot('-performance-route')
+  await panel.getByRole('button', { name: '优化实测' }).click()
+  const report = page.locator('.ops-comparison')
+  await report.getByText('50 并发', { exact: true }).click()
+  await report.getByText('30 并发', { exact: true }).click()
+  await report.getByText(/本档 P95 上升/).waitFor()
+  await report.getByText('10 并发', { exact: true }).click()
+  assert.equal(await report.locator('.measure').count(), 9)
+  await shot('-comparison')
+  await page.keyboard.press('Escape')
+  await report.waitFor({ state: 'hidden' })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await panel.locator('.rank').first().waitFor()
+  // The shared ECharts wrapper debounces window resizing. Measure the settled chart, not its old bitmap.
+  await page.waitForFunction(() => {
+    const charts = [...document.querySelectorAll('.performance .charts canvas')]
+    return charts.length === 2 && charts.every((canvas) => {
+      const width = canvas.getBoundingClientRect().width
+      return width > 100 && width <= canvas.closest('.panel').clientWidth
+    })
+  }, null, { timeout: 8000 })
+  assert.ok(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 2), 'mobile performance overflow')
+  // The app uses an inner scroll container. Extend just the screenshot height after testing 390 x 844.
+  await page.setViewportSize({ width: 390, height: 1820 })
+  await panel.screenshot({ path: path.join(lab, 'opsadmin-performance-mobile.png'), animations: 'disabled' })
+  await page.setViewportSize({ width: 1440, height: 920 })
+  await panel.locator('.rank').first().getByRole('button', { name: /追踪/ }).click()
+  const logs = home.locator('.log-panel')
+  await logs.locator('tr.log-row').first().waitFor()
+  assert.match(await logs.getByPlaceholder('完整追踪 ID').inputValue(), /^[a-f0-9]{32}$/)
+  await logs.locator('tr.log-row').filter({ hasText: '访问' }).first().getByText('追踪').click()
+  await page.locator('.ops-log-drawer').getByText('SQL 执行', { exact: true }).waitFor()
+  await page.keyboard.press('Escape')
+  await page.locator('.ops-log-drawer').waitFor({ state: 'hidden' })
+  console.log('PASS performance ranking, charts, route, resources, comparison, mobile and trace')
+}
+
 async function monitor(page, home, name, token) {
   await home.locator('.trend canvas').first().waitFor()
   assert.equal(await home.locator('.reading').count(), 4)
@@ -143,7 +202,9 @@ async function monitor(page, home, name, token) {
     await home.locator('.el-table__body tr').first().waitFor()
     await shot('-database')
     await logs(page, home, token, shot)
+    await performance(page, home, token, shot)
   } else {
+    assert.equal(await home.getByRole('tab', { name: '性能分析' }).count(), 0)
     assert.equal(await home.getByRole('tab', { name: '日志管理' }).count(), 0)
   }
   await home.getByRole('tab', { name: '环境与权限' }).click()
@@ -204,6 +265,10 @@ async function check(browser, name, count) {
       await home.locator('.ops-access .el-button:not(.is-loading)').waitFor()
       await page.setViewportSize({ width: 390, height: 844 })
       await home.getByText('4 / 4 项通过').waitFor()
+      await page.waitForFunction(() => {
+        const el = document.querySelector('.ops-home')
+        return el && el.clientWidth <= 390 && el.scrollWidth <= el.clientWidth + 1
+      }, null, { timeout: 8000 })
       assert.equal(await home.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), true, 'mobile access overflow')
       await home.getByRole('tab', { name: '运行概览' }).click()
       await home.locator('.trend canvas').first().waitFor()

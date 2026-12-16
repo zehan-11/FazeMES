@@ -23,7 +23,12 @@ def verify():
             (4,1,'{INSTANCE}',60,NOW(3) - INTERVAL 29 DAY),
             (5,2,'{INSTANCE}',{step},NOW(3) - INTERVAL 25 HOUR),
             (6,1,'other',{step},NOW(3) - INTERVAL 25 HOUR);"""])
-    statements.extend([f"""CREATE TEMPORARY TABLE {prefix}service (
+    statements.extend([f"""CREATE TEMPORARY TABLE {prefix}api_statistics (
+        id INT, tenant_id INT, instance_id VARCHAR(80), window_start DATETIME);""",
+        f"""INSERT INTO {prefix}api_statistics VALUES
+        (1,1,'{INSTANCE}',NOW() - INTERVAL 31 DAY), (2,1,'{INSTANCE}',NOW() - INTERVAL 29 DAY),
+        (3,2,'{INSTANCE}',NOW() - INTERVAL 31 DAY), (4,1,'other',NOW() - INTERVAL 31 DAY);""",
+        f"""CREATE TEMPORARY TABLE {prefix}service (
         id INT, tenant_id INT, instance_id VARCHAR(80));""",
         f"""INSERT INTO {prefix}service VALUES (1,1,'{INSTANCE}:backend'),(2,1,'other:backend');""",
         f"""CREATE TEMPORARY TABLE {prefix}service_check (
@@ -33,14 +38,14 @@ def verify():
         (3,2,1,NOW(3) - INTERVAL 8 DAY), (4,1,2,NOW(3) - INTERVAL 8 DAY);"""])
     for _, scope in windows():
         target = scope.replace("infra_ops_", prefix)
-        expect(re.match(prefix + r"(metric_snapshot|database_snapshot|service_check)\s+WHERE", target)
+        expect(re.match(prefix + r"(metric_snapshot|database_snapshot|api_statistics|service_check)\s+WHERE", target)
                and "infra_ops_" not in target and ";" not in target, "Unexpected temporary scope")
         statements.append(f"DELETE FROM {target} LIMIT 2000; SELECT ROW_COUNT();")
-    for table in ("metric_snapshot", "database_snapshot", "service_check"):
+    for table in ("metric_snapshot", "database_snapshot", "api_statistics", "service_check"):
         statements.append(f"SELECT GROUP_CONCAT(id ORDER BY id) FROM {prefix}{table};")
     results = sql("\n".join(statements), "temporary retention verification")
-    expect(results.split() == ["1"] * 5 + ["2,4,5,6", "2,4,5,6", "2,3,4"], "Unexpected retention boundary")
-    print("PASS 5 expired samples selected, 11 recent or out-of-scope rows retained in temporary tables")
+    expect(results.split() == ["1"] * 6 + ["2,4,5,6", "2,4,5,6", "2,3,4", "2,3,4"], "Unexpected retention boundary")
+    print("PASS 6 expired samples selected, 14 recent or out-of-scope rows retained in temporary tables")
 
 
 if __name__ == "__main__":

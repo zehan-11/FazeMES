@@ -9,6 +9,7 @@ import java.util.Map;
 public interface MesProKittingService {
     KittingAnalysisVO analyze(Long workOrderId);
     List<KittingAnalysisVO> board(String keyword, boolean onlyShortage);
+    int shortageOrderCount();
     KittingAnalysisVO reserve(Long workOrderId);
     void release(Long workOrderId);
     void releaseForClosedOrder(Long workOrderId);

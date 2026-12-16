@@ -6,12 +6,15 @@
         <p v-if="tab === 'logs'" class="muted"
           >{{ overview?.instanceId || '当前实例' }} · Log4j2 分类日志</p
         >
+        <p v-else-if="tab === 'performance'" class="muted"
+          >{{ overview?.instanceId || '当前实例' }} · 接口性能与同期资源消耗</p
+        >
         <p v-else class="muted"
           >{{ overview?.instanceId || '当前实例' }} ·
           {{ sample ? '最后采样 ' + formatDate(sample.sampledAt) : '等待读取运行数据' }}</p
         >
       </div>
-      <div v-if="tab !== 'access' && tab !== 'logs'" class="row actions">
+      <div v-if="!['access', 'logs', 'performance'].includes(tab)" class="row actions">
         <el-switch v-model="automatic" active-text="每 5 秒刷新" aria-label="自动刷新" />
         <el-button :loading="manual" @click="refresh(true)"
           ><Icon v-if="!manual" icon="ep:refresh" class="mr-6px" />刷新</el-button
@@ -22,7 +25,12 @@
       <el-tab-pane v-for="(label, key) in tabs" :key="key" :label="label" :name="key" />
     </el-tabs>
     <OpsAccess v-if="tab === 'access'" />
-    <OpsLogs v-else-if="tab === 'logs' && canReadLogs" />
+    <OpsLogs v-else-if="tab === 'logs' && canReadLogs" :initial-trace="trace" />
+    <OpsPerformance
+      v-else-if="tab === 'performance' && canReadPerformance"
+      :can-trace="canReadLogs"
+      @trace="openTrace"
+    />
     <template v-else>
       <el-alert
         v-if="warning"
@@ -125,6 +133,7 @@ import { formatDate } from '@/utils/formatTime'
 import { checkPermi } from '@/utils/permission'
 import OpsAccess from './OpsAccess.vue'
 import OpsLogs from './OpsLogs.vue'
+import OpsPerformance from './OpsPerformance.vue'
 import OpsDatabase from './OpsDatabase.vue'
 import OpsServices from './OpsServices.vue'
 import OpsTrend from './OpsTrend.vue'
@@ -132,14 +141,25 @@ import { bytes, duration, percent } from './format'
 
 defineOptions({ name: 'InfraOps' })
 const canReadLogs = computed(() => checkPermi(['infra:ops:log']))
+const canReadPerformance = computed(() => checkPermi(['infra:ops:performance']))
 const tabs = computed(() => ({
   overview: '运行概览',
   database: '数据库与缓存',
   services: '服务状态',
+  ...(canReadPerformance.value ? { performance: '性能分析' } : {}),
   ...(canReadLogs.value ? { logs: '日志管理' } : {}),
   access: '环境与权限'
 }))
 const tab = ref('overview')
+const trace = ref('')
+function openTrace(id: string) {
+  if (!canReadLogs.value) return
+  trace.value = id
+  tab.value = 'logs'
+}
+watch(tab, (value) => {
+  if (value !== 'logs') trace.value = ''
+})
 const overview = shallowRef<OpsOverview>()
 const sample = computed(() => overview.value?.sample)
 const metric = ref('cpu')
@@ -226,7 +246,10 @@ let timer: number | undefined
 async function refresh(explicit = false) {
   if (
     running ||
-    (!explicit && (!automatic.value || document.hidden || ['access', 'logs'].includes(tab.value)))
+    (!explicit &&
+      (!automatic.value ||
+        document.hidden ||
+        ['access', 'logs', 'performance'].includes(tab.value)))
   )
     return
   running = true

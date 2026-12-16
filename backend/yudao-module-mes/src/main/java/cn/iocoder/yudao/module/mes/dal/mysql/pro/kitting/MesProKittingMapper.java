@@ -9,6 +9,29 @@ import java.util.List;
 
 @Mapper
 public interface MesProKittingMapper extends BaseMapperX<MesProMaterialReservationDO> {
+    record Amount(Long orderId, Long itemId, BigDecimal quantity) {}
+
+    @Select("""
+        SELECT b.work_order_id AS orderId,b.item_id AS itemId,SUM(b.quantity) AS quantity
+        FROM mes_pro_work_order_bom b
+        JOIN mes_pro_work_order o ON o.id=b.work_order_id AND o.tenant_id=b.tenant_id AND o.deleted=FALSE AND o.status=1
+        JOIN mes_md_item i ON i.id=b.item_id AND i.tenant_id=b.tenant_id AND i.deleted=FALSE
+        WHERE b.tenant_id=#{tenantId} AND b.deleted=FALSE
+        GROUP BY b.work_order_id,b.item_id
+        """)
+    List<Amount> openRequirements(@Param("tenantId") Long tenantId);
+
+    @Select("""
+        SELECT t.work_order_id AS orderId,t.item_id AS itemId,SUM(t.quantity) AS quantity
+        FROM mes_wm_transaction t
+        JOIN mes_pro_work_order o ON o.id=t.work_order_id AND o.tenant_id=t.tenant_id AND o.deleted=FALSE AND o.status=1
+        JOIN mes_wm_warehouse w ON w.id=t.warehouse_id AND w.tenant_id=t.tenant_id AND w.deleted=FALSE
+        WHERE t.tenant_id=#{tenantId} AND t.deleted=FALSE AND t.biz_type IN (115,116)
+          AND w.code='WIP_VIRTUAL_WAREHOUSE'
+        GROUP BY t.work_order_id,t.item_id
+        """)
+    List<Amount> openNetIssued(@Param("tenantId") Long tenantId);
+
     String STOCK_COLUMNS = """
         SELECT s.id,s.item_id,s.area_id,s.warehouse_id,s.location_id,s.batch_id,s.batch_code,
           s.quantity,s.receipt_time,w.name warehouse_name,l.name location_name,a.name area_name,

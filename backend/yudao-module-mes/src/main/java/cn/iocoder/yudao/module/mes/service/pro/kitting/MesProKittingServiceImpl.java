@@ -94,6 +94,22 @@ public class MesProKittingServiceImpl implements MesProKittingService {
                 .filter(row -> !onlyShortage || row.getShortageItemCount() > 0).toList();
     }
 
+    /** Same shortage rule as analyze(), without loading a detail view and follow-ups per order. */
+    @Override
+    @Transactional(readOnly = true)
+    public int shortageOrderCount() {
+        long scope = tenant();
+        var required = mapper.openRequirements(scope);
+        if (required.isEmpty()) return 0;
+        var items = required.stream().map(MesProKittingMapper.Amount::itemId).distinct().toList();
+        var totals = new ShortageTotals();
+        for (int start = 0; start < items.size(); start += 500) {
+            var batch = items.subList(start, Math.min(start + 500, items.size()));
+            totals.addStocks(mapper.selectCandidates(batch, scope), mapper.selectActive(batch, scope));
+        }
+        return totals.shortages(required, mapper.openNetIssued(scope)).size();
+    }
+
     /** All area locks precede stock/reservation locks; candidates are re-read after waiting. */
     private List<KittingStockRow> lockStocks(List<KittingStockRow> candidates, List<MesProMaterialReservationDO> owned) {
         Map<Long, KittingStockRow> snapshots = new LinkedHashMap<>();
