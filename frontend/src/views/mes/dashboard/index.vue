@@ -2,14 +2,58 @@
   <div ref="screen" class="production-screen">
     <header class="screen-header">
       <div class="brand"><img src="/fazemes-logo.svg" alt="FazeMES标识" /><span>FazeMES</span></div>
-      <div class="screen-heading"><h1>生产实时大屏</h1></div>
+      <div class="screen-heading"
+        ><h1>{{ sim ? '模拟生产 · 独立演示' : '生产实时大屏' }}</h1></div
+      >
       <div class="screen-clock"
         ><strong>{{ clock }}</strong
         ><span>{{ dateLabel }}</span></div
       >
     </header>
+    <nav class="themes" aria-label="大屏主题">
+      <div
+        ><button
+          v-for="t in themes"
+          :key="t.id"
+          :aria-pressed="theme === t.id"
+          @click="choose(t.id)"
+          >{{ t.name }}</button
+        ></div
+      >
+      <div
+        ><select v-model.number="period" aria-label="轮播间隔" @change="remaining = period"
+          ><option v-for="n in [5, 10, 15, 30, 60]" :key="n" :value="n">{{ n }} 秒</option></select
+        >
+        <button :aria-pressed="rotating" @click="toggleRotation">{{
+          rotating ? '暂停轮播 · ' + remaining + 's' : '▶ 自动轮播'
+        }}</button></div
+      >
+    </nav>
     <div class="screen-controls">
-      <div class="filter-controls">
+      <div v-if="sim" class="filter-controls simulation">
+        <strong
+          >{{
+            status !== 'OPEN' ? '等待重连' : stalled ? '等待响应' : paused ? '已暂停' : '模拟运行中'
+          }}
+          · {{ tick }} / {{ cycleLength }}</strong
+        >
+        <button class="period-switch" @click="paused = !paused">{{
+          paused ? '继续' : '暂停'
+        }}</button>
+        <button
+          v-for="s in [1, 5, 10]"
+          :key="s"
+          class="period-switch"
+          :aria-pressed="speed === s"
+          @click="speed = s"
+          >{{ s }}×</button
+        >
+        <button class="period-switch" @click="startShift">复位</button>
+        <button class="period-switch" @click="stopShift">退出模拟</button>
+        <button class="period-switch" :aria-pressed="panel" @click="togglePanel">异常控制</button>
+        <span>虚拟产线 · 不写入业务库</span>
+      </div>
+      <div v-else class="filter-controls">
         <el-select
           v-model="filters.workshopId"
           placeholder="全部车间"
@@ -49,20 +93,76 @@
           @change="load"
         />
       </div>
-      <div class="refresh-controls">
-        <span :class="['live-state', { failed: error }]" :title="productionContext" role="status">{{
-          error ? '刷新失败' : loading ? '同步中' : '已连接'
-        }}</span>
-        <el-switch v-model="autoRefresh" active-text="30秒刷新" aria-label="自动刷新" />
-        <el-button :loading="loading" @click="load">刷新</el-button>
-        <el-button @click="toggleFullscreen">全屏</el-button>
+      <div class="refresh-controls"
+        ><template v-if="!sim">
+          <button class="period-switch launch" :disabled="!live || !!error" @click="startShift"
+            >▶ 模拟生产</button
+          >
+          <span
+            :class="['live-state', { failed: error, offline: !autoRefresh || status !== 'OPEN' }]"
+            :title="productionContext"
+            role="status"
+            >{{
+              error
+                ? '刷新失败'
+                : !autoRefresh
+                  ? '已暂停'
+                  : status === 'OPEN'
+                    ? '实时联动'
+                    : '30秒轮询'
+            }}</span
+          >
+          <el-switch v-model="autoRefresh" active-text="自动更新" aria-label="自动刷新" />
+          <el-button :loading="loading" @click="load">刷新</el-button> </template
+        ><el-button @click="toggleFullscreen">全屏</el-button>
         <el-button @click="router.back()">返回</el-button>
       </div>
     </div>
-    <div v-if="error" class="screen-error" role="alert"
+    <div v-if="sim && panel" class="manual">
+      <select v-model.number="line" aria-label="选择模拟产线"
+        ><option v-for="(m, i) in sim.machines" :key="m.id" :value="i"
+          >{{ m.name }} · {{ deviceStatus(m.status) }}</option
+        ></select
+      >
+      <button v-for="reason in incidents" :key="reason" @click="trigger(reason)">{{
+        reason.split(' · ')[0]
+      }}</button>
+      <button @click="expedite" :disabled="sim.workOrders[line].name.startsWith('加急')"
+        >加急追加 60 件</button
+      >
+      <button @click="trigger('')">恢复本线</button>
+      <button @click="restoreAll">全部恢复</button>
+      <span role="status">{{ message || '手动停线需主动恢复' }}</span></div
+    >
+    <div v-if="error && !sim" class="screen-error" role="alert"
       >{{ error }}{{ data ? ` · 保留上次成功数据 ${formatDate(data.updatedAt)}` : '' }}</div
     >
-    <main v-if="data" class="screen-main">
+    <main v-if="data && theme === 'factory'" class="factory-view">
+      <WorkshopTwin
+        v-if="active"
+        :machines="data.machines || []"
+        :alarms="alarmStations"
+        :tasks="data.tasks"
+        :focus="focusId"
+        :paused="!!sim && (paused || stalled || status !== 'OPEN')"
+        @station="openStation"
+      />
+      <div class="strip"
+        ><span
+          >车间设备 <b>{{ deviceCount }}</b></span
+        ><span
+          >生产中 <b>{{ running }}</b></span
+        ><span
+          >完成产量 <b>{{ format(data.produced) }}</b></span
+        ><span :class="{ red: data.activeAndon }">{{ warning }}</span></div
+      >
+    </main>
+    <OperationsBoard
+      v-else-if="data && theme !== 'overview' && theme !== 'factory'"
+      :mode="theme"
+      :data="data"
+    />
+    <main v-else-if="data" class="screen-main">
       <div class="analytics-column">
         <section class="screen-panel production-panel" :title="productionContext">
           <div class="panel-heading"><h2>生产运行概况</h2></div>
@@ -89,10 +189,20 @@
           >
         </section>
         <section class="screen-panel trend-panel">
-          <div class="panel-heading"><h2>近7日产量趋势</h2></div>
+          <div class="panel-heading">
+            <h2>{{ hourly ? '分时产量' : '近7日产量趋势' }}</h2>
+            <button
+              v-if="data.hourly"
+              class="period-switch"
+              type="button"
+              @click="hourly = !hourly"
+            >
+              {{ hourly ? '查看近7日' : '查看分时' }}
+            </button>
+          </div>
           <div
             class="chart-body"
-            :title="data.trend.length ? '' : '近7日无已完成报工，零值表示当日没有完成记录。'"
+            :title="(hourly ? data.hourly : data.trend)?.length ? '' : '所选时段无已完成报工。'"
             ><Echart :options="trendOptions" height="100%"
           /></div>
         </section>
@@ -115,8 +225,18 @@
           :title="mapExample ? '示例值，与本系统业务统计无关' : regionData?.basis"
         >
           <div class="panel-heading">
-            <h2>{{ mapExample ? '产品销售市场 · 示例' : '客户区域工单分布' }}</h2>
-            <div class="map-controls"
+            <div class="tabs">
+              <button class="period-switch" :aria-pressed="twin" @click="twin = true"
+                >3D 车间</button
+              >
+              <button class="period-switch" :aria-pressed="!twin" @click="twin = false">{{
+                mapExample ? '销售示例' : '客户工单地图'
+              }}</button>
+            </div>
+            <small v-if="twin"
+              >设备 {{ data.machines?.length || 0 }} / {{ deviceCount }} · 每页 12 台</small
+            >
+            <div v-else class="map-controls"
               ><span v-if="!mapExample" class="map-count"
                 >已定位
                 <b
@@ -125,10 +245,24 @@
                   }}</b
                 >
                 · 待定位 <b>{{ regionData?.unlocatedOrderCount || 0 }}</b></span
-              ><el-switch v-model="mapExample" active-text="示例" aria-label="切换地图示例数据"
+              ><el-switch
+                v-if="!sim"
+                v-model="mapExample"
+                active-text="示例"
+                aria-label="切换地图示例数据"
             /></div>
           </div>
+          <WorkshopTwin
+            v-if="twin && active"
+            :machines="data.machines || []"
+            :alarms="alarmStations"
+            :tasks="data.tasks"
+            :focus="focusId"
+            :paused="!!sim && (paused || stalled || status !== 'OPEN')"
+            @station="openStation"
+          />
           <ChinaDistributionMap
+            v-else-if="!twin"
             :cities="mapCities"
             :metric-label="mapExample ? '销售示例' : '当日关联工单数'"
             :unit="mapExample ? '示例值' : '单'"
@@ -219,9 +353,15 @@
           >
         </section>
         <section class="screen-panel andon-panel">
-          <div class="panel-heading"><h2>现场异常态势</h2></div>
-          <div :class="['andon-state', { alert: Number(data.activeAndon) > 0 }]"
-            ><i></i>{{ Number(data.activeAndon) === 0 ? '当前无活动安灯' : '当前有活动安灯' }}</div
+          <div class="panel-heading"
+            ><h2>实时异常预警</h2
+            ><button class="period-switch" @click="feed = true">查看事件</button></div
+          >
+          <div
+            :class="['andon-state', { alert: data.activeAndon > 0 }]"
+            role="status"
+            :title="warning"
+            ><i></i>{{ warning }}</div
           >
           <div class="exception-metrics"
             ><article v-for="k in kpis.slice(3)" :key="k.label" :class="['exception-ring', k.tone]"
@@ -230,9 +370,28 @@
             ></div
           >
         </section>
-        <section class="screen-panel tasks-panel">
+        <section v-if="feed" class="screen-panel tasks-panel">
           <div class="panel-heading"
-            ><h2>工位任务</h2
+            ><h2>现场事件流</h2
+            ><button class="period-switch" @click="feed = false">工位任务</button></div
+          >
+          <div class="panel-scroll events" tabindex="0">
+            <div v-if="!events.length" class="screen-empty">暂无报工或异常</div>
+            <button
+              v-for="event in events"
+              :key="event.key"
+              :class="{ danger: event.danger }"
+              :disabled="!event.station"
+              @click="event.station && openStation(event.station)"
+            >
+              <time>{{ event.time }}</time
+              ><span>{{ event.text }}</span></button
+            >
+          </div></section
+        >
+        <section v-else class="screen-panel tasks-panel">
+          <div class="panel-heading"
+            ><button class="period-switch" @click="feed = true">← 事件流</button><h2>工位任务</h2
             ><span
               class="panel-total"
               :title="`${activeStationCount} 个已排产 / ${stationTasks.length} 个工位 · 展示前8项`"
@@ -286,7 +445,9 @@
           ><template #default="{ row }">{{ orderStatus(row.status) }}</template></el-table-column
         ><el-table-column prop="startTime" label="计划开始" min-width="165"
       /></el-table>
-      <el-button class="mt-16px" type="primary" @click="enterWorkbench">进入工位工作台</el-button>
+      <el-button v-if="!sim" class="mt-16px" type="primary" @click="enterWorkbench"
+        >进入工位工作台</el-button
+      >
     </el-drawer>
   </div>
 </template>
@@ -295,6 +456,20 @@
 import { formatQuantity, quantityText, quantityUnits } from '@/utils/mesQuantity'
 import { formatDate } from '@/utils/formatTime'
 import dayjs from 'dayjs'
+import OperationsBoard from './components/OperationsBoard.vue'
+import {
+  advance,
+  cycleLength,
+  newShift,
+  incidents,
+  intervene,
+  rushOrder,
+  type SimulationEvent
+} from './simulation'
+import { defineAsyncComponent } from 'vue'
+const WorkshopTwin = defineAsyncComponent(() => import('./components/WorkshopTwin.vue'))
+import { useWebSocket, useThrottleFn, useEventListener } from '@vueuse/core'
+import { getAccessToken } from '@/utils/auth'
 import { Echart } from '@/components/Echart'
 import type { EChartsOption } from 'echarts'
 import { DashboardApi, type ProductionDashboard } from '@/api/mes/dashboard'
@@ -303,7 +478,156 @@ import { YUNSHU_EXAMPLE_CITIES } from './components/chinaDistribution'
 defineOptions({ name: 'MesProductionDashboard' })
 const router = useRouter()
 const screen = ref<HTMLElement>()
-const data = ref<ProductionDashboard>()
+const live = ref<ProductionDashboard>()
+const sim = ref<ProductionDashboard>()
+const data = computed(() => sim.value || live.value)
+const themes = [
+  { id: 'overview', name: '生产指挥' },
+  { id: 'factory', name: '数字孪生' },
+  { id: 'quality', name: '质量监控' },
+  { id: 'warehouse', name: '仓储物流' },
+  { id: 'equipment', name: '设备监控' },
+  { id: 'decision', name: '决策分析' }
+] as const
+type Theme = (typeof themes)[number]['id']
+const theme = ref<Theme>('overview')
+const rotating = ref(false)
+const period = ref(15)
+const remaining = ref(15)
+const panel = ref(false)
+const line = ref(0)
+const message = ref('')
+const focusId = ref<number>()
+const running = computed(() => data.value?.devices.find((d) => d.status === 2)?.count || 0)
+const twin = ref(true)
+function choose(id: Theme) {
+  theme.value = id
+  remaining.value = period.value
+  focusId.value = undefined
+}
+function toggleRotation() {
+  rotating.value = !rotating.value
+  remaining.value = period.value
+}
+function togglePanel() {
+  panel.value = !panel.value
+  remaining.value = period.value
+}
+function rotate() {
+  if (!rotating.value || !active.value || document.hidden || drawer.value || !data.value) return
+  if (--remaining.value <= 0)
+    choose(themes[(themes.findIndex((t) => t.id === theme.value) + 1) % themes.length].id)
+}
+function trigger(reason: string) {
+  const d = sim.value
+  if (!d) return
+  intervene(d, line.value, reason)
+  message.value = d.machines[line.value].name + ' · ' + (reason || '已恢复')
+  remaining.value = period.value
+  focusId.value = undefined
+  if (reason) {
+    if (theme.value === 'overview') twin.value = true
+    nextTick(() => {
+      focusId.value = d.machines[line.value].id
+    })
+  }
+}
+function restoreAll() {
+  const d = sim.value
+  if (!d) return
+  d.machines.forEach((_, i) => intervene(d, i, ''))
+  message.value = '全部产线已恢复'
+  focusId.value = undefined
+}
+function expedite() {
+  const d = sim.value
+  if (!d) return
+  rushOrder(d, line.value)
+  message.value = d.machines[line.value].name + ' · 目标增加 60 件'
+}
+watch(line, () => {
+  message.value = ''
+})
+const feed = ref(true)
+const paused = ref(false)
+const speed = ref(1)
+const tick = ref(0)
+const stalled = ref(false)
+let run = 0
+let previousTwin = true
+let lastSent = 0
+function startShift() {
+  if (!sim.value) {
+    previousTwin = twin.value
+    panel.value = true
+  }
+  message.value = ''
+  focusId.value = undefined
+  remaining.value = period.value
+  run++
+  tick.value = 0
+  lastSent = 0
+  stalled.value = false
+  sim.value = newShift()
+  paused.value = false
+  twin.value = true
+  drawer.value = false
+  feed.value = true
+  mapExample.value = false
+}
+function stopShift() {
+  run++
+  drawer.value = false
+  focusId.value = undefined
+  sim.value = undefined
+  twin.value = previousTwin
+  load()
+}
+const alarmStations = computed(() => (data.value?.alerts || []).map((a) => a.stationId))
+// Focus a newly raised business alert once. Repeated refreshes should leave the camera alone.
+watch(
+  () => live.value?.alerts,
+  (alerts, previous) => {
+    const alert = alerts?.[0]
+    if (!sim.value && active.value && previous?.[0]?.id !== alert?.id && previous && alert) {
+      focusId.value = alert.stationId
+    }
+  }
+)
+const warning = computed(() => {
+  const d = data.value
+  if (!d) return ''
+  if (d.activeAndon) return d.activeAndon + ' 条安灯 · ' + (d.alerts?.[0]?.reason || '等待处理')
+  if (d.shortageWorkOrderCount) return '全厂缺料 · ' + d.shortageWorkOrderCount + ' 张工单'
+  if (d.pendingInspection) return '过程待检 · ' + d.pendingInspection + ' 单'
+  return '当前无活动安灯或待办'
+})
+const events = computed(() => {
+  const d = data.value
+  if (!d) return []
+  const station = (id: number) => d.workstations.find((s) => s.id === id)?.name || '现场'
+  const at = (time: string) => dayjs(time).format('HH:mm:ss')
+  return [
+    ...(d.alerts || []).map((a) => ({
+      key: 'a' + a.id,
+      station: a.stationId,
+      time: at(a.raisedAt),
+      text: station(a.stationId) + ' · ' + (a.reason || '活动安灯'),
+      danger: true
+    })),
+    ...(d.recent || []).map((f) => ({
+      key: 'f' + f.id,
+      station: f.stationId,
+      time: at(f.reportedAt),
+      text:
+        station(f.stationId) +
+        ' · 报工 +' +
+        format(f.produced) +
+        (Number(f.rejected) ? ' / 不合格 ' + format(f.rejected) : ''),
+      danger: false
+    }))
+  ]
+})
 const mapExample = ref(false)
 const regionData = computed(() => data.value?.regionalDistribution)
 const mapCities = computed(() =>
@@ -407,7 +731,7 @@ async function load() {
   error.value = ''
   try {
     const result = await DashboardApi.production({ ...filters })
-    if (sequence === requestSequence) data.value = result
+    if (sequence === requestSequence) live.value = result
   } catch {
     if (sequence === requestSequence) error.value = '生产数据刷新失败，请检查网络或服务后重试。'
   } finally {
@@ -452,7 +776,10 @@ const deviceOptions = computed<EChartsOption>(() => ({
     }
   ]
 }))
+const hourly = ref(false)
+const currentHour = computed(() => now.value.getHours())
 const trendOptions = computed<EChartsOption>(() => {
+  const hours = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0') + ':00')
   const days = Array.from({ length: 7 }, (_, i) =>
     dayjs(data.value?.date || filters.date)
       .subtract(6 - i, 'day')
@@ -466,7 +793,7 @@ const trendOptions = computed<EChartsOption>(() => {
     grid: { left: 12, right: 12, top: 36, bottom: 8, containLabel: true },
     xAxis: {
       type: 'category',
-      data: days.map((d) => d.slice(5)),
+      data: hourly.value ? hours : days.map((d) => d.slice(5)),
       axisLabel: { color: '#91a9c3' },
       axisLine: { lineStyle: { color: '#2a405b' } }
     },
@@ -480,9 +807,16 @@ const trendOptions = computed<EChartsOption>(() => {
       type: 'line',
       smooth: true,
       areaStyle: { opacity: 0.08 },
-      data: days.map((day) =>
-        Number(data.value?.trend.find((t) => String(t.day).slice(0, 10) === day)?.[key] || 0)
-      )
+      data: hourly.value
+        ? hours.map((_, hour) => {
+            if (data.value?.date === today.value && hour > currentHour.value) return '-'
+            return Number(
+              data.value?.hourly?.find((row) => Number(row.hourOfDay) === hour)?.[key] || 0
+            )
+          })
+        : days.map((day) =>
+            Number(data.value?.trend.find((t) => String(t.day).slice(0, 10) === day)?.[key] || 0)
+          )
     }))
   }
 })
@@ -554,22 +888,129 @@ async function toggleFullscreen() {
   }
 }
 let clockTimer: ReturnType<typeof setInterval>
+const active = ref(false)
+
+let pending = false
+function refreshWhenReady() {
+  if (sim.value || !active.value || !autoRefresh.value || document.hidden) return
+  if (loading.value) pending = true
+  else load()
+}
+const scheduleRefresh = useThrottleFn(refreshWhenReady, 1200, true, true)
+watch(loading, (busy) => {
+  if (!busy && pending) {
+    pending = false
+    scheduleRefresh()
+  }
+})
+const { status, open, close, send } = useWebSocket(
+  () => {
+    const url = new URL('/infra/ws', import.meta.env.VITE_BASE_URL || location.origin)
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+    url.searchParams.set('token', getAccessToken())
+    return url.href
+  },
+  {
+    immediate: false,
+    autoConnect: false,
+    autoReconnect: { retries: -1, delay: 5000 },
+    heartbeat: { message: 'ping', responseMessage: 'pong', interval: 20000, pongTimeout: 10000 },
+    onConnected: () => scheduleRefresh(),
+    onMessage: (_, event) => {
+      try {
+        const frame = JSON.parse(event.data)
+        if (frame.type === 'mes-dashboard-changed' && !sim.value) scheduleRefresh()
+        if (
+          frame.type === 'mes-simulation-event' &&
+          sim.value &&
+          !paused.value &&
+          active.value &&
+          !document.hidden
+        ) {
+          const e: SimulationEvent = JSON.parse(frame.content)
+          if (e.run !== run || e.tick !== tick.value) return
+          advance(sim.value, e)
+          stalled.value = false
+          tick.value++
+          if (tick.value === cycleLength) paused.value = true
+        }
+      } catch {
+        // The shared channel can also carry plain-text frames.
+      }
+    }
+  }
+)
+const socketEnabled = computed(() => autoRefresh.value || !!sim.value)
+watch([active, socketEnabled], ([visible, automatic]) => {
+  if (visible && automatic) {
+    open()
+    if (!loading.value) scheduleRefresh()
+  } else close()
+})
+useEventListener(document, 'visibilitychange', refreshWhenReady)
+onActivated(() => {
+  active.value = true
+})
+onDeactivated(() => {
+  active.value = false
+  paused.value = true
+})
 let refreshTimer: ReturnType<typeof setInterval>
+let simulator: ReturnType<typeof setInterval>
+function step() {
+  if (!sim.value || !active.value || paused.value || document.hidden || status.value !== 'OPEN')
+    return
+  if (tick.value === cycleLength || sim.value.date !== today.value) startShift()
+  const time = Date.now()
+  if (time - lastSent < 3000 / speed.value) return
+  lastSent = time
+  send(
+    JSON.stringify({
+      type: 'mes-simulation-step',
+      content: JSON.stringify({ run, tick: tick.value })
+    }),
+    false
+  )
+}
+watch(tick, () => {
+  stalled.value = false
+})
+let waitSince = 0
+let observedTick = -1
+
 onMounted(() => {
   load()
+  active.value = true
+  simulator = setInterval(() => {
+    if (
+      !sim.value ||
+      paused.value ||
+      document.hidden ||
+      status.value !== 'OPEN' ||
+      observedTick !== tick.value
+    ) {
+      observedTick = tick.value
+      waitSince = Date.now()
+      stalled.value = false
+    } else if (Date.now() - waitSince > 7000) stalled.value = true
+    step()
+  }, 100)
   clockTimer = setInterval(() => {
+    rotate()
     const wasToday = filters.date === today.value
     now.value = new Date()
     if (wasToday && filters.date !== today.value) {
       filters.date = today.value
-      load()
+      if (!sim.value) load()
     }
   }, 1000)
   refreshTimer = setInterval(() => {
-    if (autoRefresh.value && !document.hidden && !loading.value) load()
+    if (!loading.value) refreshWhenReady()
   }, 30000)
 })
 onBeforeUnmount(() => {
+  active.value = false
+  clearInterval(simulator)
   clearInterval(clockTimer)
   clearInterval(refreshTimer)
 })
@@ -591,15 +1032,141 @@ onBeforeUnmount(() => {
   position: fixed;
   z-index: 2000;
   display: flex;
-  padding: 16px 24px 20px;
+  padding: 10px 18px 14px;
   overflow: auto;
   font-family: 'Microsoft YaHei', 'PingFang SC', sans-serif;
   color: #c6e6ef;
-  background: #02090d;
+  background:
+    radial-gradient(ellipse at 50% -15%, #104263 0%, transparent 56%),
+    linear-gradient(150deg, #05101f, #03121c 65%, #050e1c);
   inset: 0;
   flex-direction: column;
-  gap: 14px;
+  gap: 6px;
   color-scheme: dark;
+}
+
+.themes,
+.themes div,
+.manual,
+.strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.themes,
+.strip {
+  justify-content: space-between;
+}
+
+.themes,
+.manual {
+  flex-shrink: 0;
+  padding: 5px 8px;
+  background: #0a2032;
+  border: 1px solid #23405a;
+  border-radius: 9px;
+}
+
+.themes button,
+.manual button,
+.themes select,
+.manual select {
+  padding: 5px 11px;
+  font-size: 13px;
+  color: #b4d5eb;
+  cursor: pointer;
+  background: #0b2437;
+  border: 1px solid transparent;
+  border-radius: 5px;
+}
+
+.themes button:hover,
+.manual button:hover,
+.themes select,
+.manual select {
+  border-color: #35647d;
+}
+
+.themes button[aria-pressed='true'] {
+  color: #81fff1;
+  background: #113d4a;
+  border-color: #277789;
+}
+
+.manual {
+  font-size: 12px;
+  color: #ffcb85;
+  background: #251e1b;
+  border-color: #735638;
+}
+
+.manual button {
+  color: #ffd5a8;
+  background: #48312a;
+}
+
+.manual button:nth-of-type(n + 5) {
+  color: #8ae2ce;
+  background: #123b3d;
+}
+
+.manual button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.factory-view {
+  display: flex;
+  min-height: 420px;
+  overflow: hidden;
+  border: 1px solid #23445a;
+  border-radius: 12px;
+  flex: 1;
+  flex-direction: column;
+}
+
+.strip {
+  padding: 10px 20px;
+  font-size: 14px;
+  background: #0c2336;
+}
+
+.strip b {
+  margin-left: 8px;
+  font-size: 20px;
+  color: #56ebc3;
+}
+
+.strip .red {
+  color: #ff8d93;
+}
+
+@media (height <= 820px) and (width >= 1101px) {
+  .production-screen .screen-header {
+    min-height: 36px;
+  }
+
+  .production-screen .screen-controls {
+    padding-bottom: 2px;
+  }
+
+  .production-screen .screen-main {
+    min-height: 495px;
+  }
+
+  .production-screen .production-column {
+    grid-template-rows: minmax(245px, 1fr) 76px 125px;
+  }
+
+  .production-screen .analytics-column {
+    grid-template-rows: auto minmax(130px, 1fr) minmax(125px, 1fr);
+  }
+
+  .production-screen .operations-column {
+    grid-template-rows: minmax(150px, 1fr) auto minmax(125px, 1fr);
+  }
 }
 
 .production-screen * {
@@ -732,6 +1299,25 @@ onBeforeUnmount(() => {
   box-shadow: 0 0 8px currentcolor;
 }
 
+.live-state.offline {
+  color: #f3b85f;
+}
+
+.period-switch {
+  padding: 3px 8px;
+  font-size: 12px;
+  color: #7ee0f4;
+  cursor: pointer;
+  background: #0a2c38;
+  border: 1px solid #225264;
+  border-radius: 4px;
+}
+
+.period-switch:hover {
+  color: white;
+  border-color: #21c8ee;
+}
+
 .live-state.failed {
   color: #ff6485;
 }
@@ -748,7 +1334,7 @@ onBeforeUnmount(() => {
   flex: 1;
   min-height: 560px;
   grid-template-columns: minmax(240px, 1fr) minmax(440px, 2.25fr) minmax(250px, 1fr);
-  gap: 20px;
+  gap: 12px;
 }
 
 .analytics-column,
@@ -757,13 +1343,11 @@ onBeforeUnmount(() => {
   display: grid;
   min-width: 0;
   min-height: 0;
-  gap: 16px;
+  gap: 10px;
 }
 
 .analytics-column {
   grid-template-rows: auto minmax(170px, 1fr) minmax(180px, 1fr);
-  padding-right: 16px;
-  border-right: 1px solid var(--screen-line);
 }
 
 .production-column {
@@ -772,14 +1356,17 @@ onBeforeUnmount(() => {
 
 .operations-column {
   grid-template-rows: minmax(180px, 1fr) auto minmax(150px, 1fr);
-  padding-left: 16px;
-  border-left: 1px solid var(--screen-line);
 }
 
 .screen-panel {
   display: flex;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
+  background: linear-gradient(130deg, #0c2438de, #071625da 70%);
+  border: 1px solid #1c4056;
+  border-radius: 10px;
+  box-shadow: 0 5px 22px #0002;
   flex-direction: column;
 }
 
@@ -791,8 +1378,97 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  background: #071c27;
+  background: linear-gradient(95deg, #104059b0, transparent);
   border-left: 2px solid #21c8ee;
+}
+
+.simulation {
+  font-size: 12px;
+  color: #ffcb76;
+}
+
+.tabs {
+  display: flex;
+  gap: 5px;
+}
+
+.period-switch[aria-pressed='true'],
+.launch {
+  font-weight: 700;
+  color: #031723;
+  background: #53dfec;
+  border-color: #53dfec;
+}
+
+.period-switch[aria-pressed='true']:hover,
+.launch:hover {
+  color: #062a39;
+  background: #94f7ff;
+}
+
+.events button {
+  display: flex;
+  width: 100%;
+  padding: 9px 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #bedde8;
+  text-align: left;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid #1a3244;
+  align-items: baseline;
+  gap: 9px;
+}
+
+.events button:hover {
+  background: #14394b;
+}
+
+.events time {
+  font-variant-numeric: tabular-nums;
+  color: #72c6df;
+}
+
+.events .danger {
+  color: #ff9b9b;
+  background: #ff526411;
+  border-left: 2px solid #ff6980;
+}
+
+.events .danger time {
+  color: #ff9b9b;
+}
+
+.andon-state.alert i {
+  animation: beacon 1.7s infinite;
+}
+
+@keyframes beacon {
+  50% {
+    box-shadow: 0 0 0 5px #ff55752b;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .andon-state.alert i {
+    animation: none;
+  }
+}
+
+.screen-panel .andon-state {
+  padding: 4px 12px 10px;
+  overflow-wrap: anywhere;
+}
+
+.screen-panel .production-counts,
+.screen-panel .production-metrics {
+  padding-inline: 10px;
+}
+
+.screen-panel .device-legend {
+  padding: 0 8px 6px;
 }
 
 .panel-heading h2 {
@@ -957,6 +1633,10 @@ onBeforeUnmount(() => {
   background: #0c2935;
   border: 1px solid #21617b;
   border-radius: 50%;
+}
+
+.topology-station > span:last-child {
+  min-width: 0;
 }
 
 .topology-station strong,
