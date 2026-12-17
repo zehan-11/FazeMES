@@ -141,6 +141,187 @@ async function performance(page, home, token, shot) {
   console.log('PASS performance ranking, charts, route, resources, comparison, mobile and trace')
 }
 
+async function reports(page, home, shot) {
+  const panel = home.locator('.ops-reports')
+  const viewer = panel.locator('.viewer')
+  const button = (name) => panel.getByRole('button', { name, exact: true })
+  const upload = async (buffer) => {
+    const response = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/reports/verify'))
+    const choose = page.waitForEvent('filechooser')
+    await button('读取 JSON').click()
+    await (await choose).setFiles({ name: 'snapshot.json', mimeType: 'application/json', buffer })
+    return (await (await response).json()).data
+  }
+  const create = async (type) => {
+    const pending = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/reports') && r.request().method() === 'POST')
+    await button('生成报告').click()
+    const result = await (await pending).json()
+    assert.equal(result.code, 0, 'generation failed')
+    const saved = result.data
+    assert.equal(saved.document.report.type, type)
+    await viewer.getByText('历史记录已核验').waitFor()
+    await viewer.getByText(saved.document.sha256).waitFor()
+    await shot('-report-' + type.toLowerCase())
+    const download = page.waitForEvent('download')
+    await button('导出 JSON').click()
+    const file = await download
+    assert.equal(file.suggestedFilename(), 'ops-report-' + saved.id + '.json')
+    const bytes = fs.readFileSync(await file.path())
+    assert.deepEqual(JSON.parse(bytes.toString('utf8')), saved.document, 'download changed fields')
+    const preview = await upload(bytes)
+    assert.ok(preview?.valid)
+    assert.deepEqual(preview.document, saved.document, 'preview mismatch')
+    await viewer.getByText('文件校验通过').waitFor()
+    assert.equal(await viewer.getByText('查看关联告警').count(), 0)
+    await shot('-verified-' + type.toLowerCase())
+    await page.setViewportSize({width:390,height:844})
+    assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'mobile report overflow')
+    assert.ok(await viewer.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'mobile details overflow')
+    await shot('-mobile-' + type.toLowerCase())
+    await page.setViewportSize({width:1440,height:920})
+    if (type === 'MONITOR') {
+      // Change one value in the file without JS reformatting every double (e.g. 1.0 as 1).
+      const changed = bytes.toString('utf8').replace(/"threads":(\d+)\.0\b/,
+        (_, n) => '"threads":' + (Number(n) + 1) + '.0')
+      assert.equal(JSON.parse(changed).report.monitor.metrics.threads, saved.document.report.monitor.metrics.threads + 1)
+      const denied = await upload(Buffer.from(changed))
+      assert.equal(denied.valid, false)
+      await panel.getByText(/摘要不一致/).waitFor()
+      assert.equal(await viewer.locator('.report-preview').count(), 0)
+      await shot('-report-invalid')
+    } else {
+      await button('关闭文件预览').click()
+    }
+    await panel.getByRole('button', { name:'刷新报告记录' }).click()
+    const entry = panel.locator('.entries button').filter({hasText:'#' + saved.id + ' ·'})
+    await entry.click()
+    await viewer.getByText('历史记录已核验').waitFor()
+    await viewer.getByText(saved.document.sha256).waitFor()
+    console.log('PASS generated, downloaded, inspected, mobile and history', type, saved.id)
+    return saved.document.report
+  }
+  const overview = home.locator('.highlights')
+  await overview.locator('button.entry').first().waitFor()
+  await shot('-overview7')
+  await overview.getByRole('button', {name:'监控报告'}).click()
+  await create('MONITOR')
+  await home.getByRole('tab',{name:'运行概览'}).click()
+  await overview.locator('button.entry:not(.incident-summary)').first().click()
+  const performance = home.locator('.performance')
+  await performance.getByText('返回全部接口').waitFor()
+  await performance.getByText('30 分钟',{exact:true}).click()
+  await performance.getByRole('button',{name:'全接口报告'}).click()
+  await panel.locator('.el-radio-button.is-active').getByText('30 分钟').waitFor()
+  const perf = await create('PERFORMANCE')
+  assert.equal(perf.performance.range,'30m')
+  await panel.locator('.kinds button').filter({hasText:'故障诊断'}).click()
+  const incident = await create('DIAGNOSIS')
+  const event = incident.diagnosis.alert
+  await button('查看关联告警').click()
+  const drawer = page.locator('.ops-alert-drawer')
+  await drawer.getByText('告警详情 #' + event.id).waitFor()
+  await drawer.getByRole('button', {name:new RegExp('#' + incident.diagnosis.diagnosisId + ' · ')}).click()
+  await home.locator('.ops-agent .history-note').waitFor()
+  await home.locator('.ops-agent').getByRole('button',{name:'故障报告'}).click()
+  await panel.locator('.source').getByText(new RegExp('记录 #' + incident.diagnosis.diagnosisId + ' ·')).first().waitFor()
+  await home.getByRole('tab',{name:'运行概览'}).click()
+  await overview.getByRole('button',{name:'询问运维助手'}).click()
+  await home.locator('.ops-agent .history-note').waitFor()
+  console.log('PASS overview, performance scope, alert and diagnosis links, rejected altered file')
+}
+
+async function agent(page, home, shot, down, resume) {
+  const tab = home.getByRole('tab', { name: '运维助手' })
+  const panel = home.locator('.ops-agent')
+  const turn = panel.locator('.turn').last()
+  const drawer = page.locator('.ops-alert-drawer')
+  const ask = async click => {
+    const response = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/agent/ask'), { timeout: 40000 })
+    await click()
+    const data = await (await response).json()
+    assert.equal(data.code, 0, 'agent request failed')
+    assert.equal(data.data.result.status, 'AI', 'real model required')
+    await turn.getByText(new RegExp('#' + data.data.id + ' · ')).first().waitFor()
+    await turn.locator('.model').waitFor()
+    return data.data
+  }
+  if (down) {
+    await home.getByRole('tab', { name: /告警中心/ }).click()
+    const row = home.locator('.incident').filter({ hasText: '#' + down + ' · 服务不可用' })
+    await row.getByText('Redis 演练实例').waitFor()
+    await row.click()
+    const result = await ask(() => drawer.getByRole('button', { name:'AI 诊断' }).click())
+    assert.equal(result.evidence.plan.incident, Number(down))
+    assert.match(result.evidence.summary, /尚未恢复/)
+    await turn.locator('.answer-head').getByText('严重').waitFor()
+    await shot('-agent-down')
+    const trace = turn.locator('button.fact').filter({ hasText:'告警生命周期日志' })
+    if (!await trace.isVisible()) await turn.locator('.evidence summary').click()
+    await trace.click()
+    await home.locator('tr.log-row').filter({ hasText:'告警触发' }).first().waitFor()
+    console.log('PASS alert drawer -> AI diagnosis -> lifecycle log', down, result.id)
+    return
+  }
+  await tab.click()
+  await panel.getByText('现在想排查什么？').waitFor()
+  if (process.argv.includes('--offline')) {
+    await panel.locator('.examples button').filter({hasText:'运行概览'}).click()
+    await turn.getByText(/本地模型不可用，AI 分析未完成/).waitFor()
+    assert.equal(await turn.locator('.model').count(), 0)
+    assert.ok(await turn.locator('.fact').count() > 0)
+    assert.ok(await turn.locator('.hypothesis').count() > 0)
+    await shot('-agent-offline')
+    console.log('PASS model unavailable, visible evidence and rule-based guidance')
+    return
+  }
+  if (resume) {
+    await panel.locator('.recent button').filter({ hasText:'故障诊断 · #' + resume }).first().click()
+    await turn.locator('.history-note').waitFor()
+    const result = await ask(() => turn.getByRole('button', { name:'重新验证恢复' }).click())
+    assert.equal(result.evidence.plan.incident, Number(resume))
+    assert.match(result.evidence.verification, /连续正常 3\/3/)
+    await shot('-agent-recovered')
+    const recovery = turn.locator('button.fact').filter({ hasText:'恢复判定' })
+    if (!await recovery.isVisible()) await turn.locator('.evidence summary').click()
+    await recovery.click()
+    await drawer.getByText('告警恢复', { exact:true }).waitFor()
+    await drawer.getByRole('button', { name: new RegExp('#' + result.id + ' · AI 分析') }).click()
+    await panel.locator('.turn').first().locator('.history-note').waitFor()
+    console.log('PASS restored incident, follow-up, alert and saved answer', resume, result.id)
+    return
+  }
+  await shot('-agent')
+  await ask(() => panel.locator('.examples button').filter({hasText:'运行概览'}).click())
+  await shot('-agent-status')
+  const input = panel.getByPlaceholder(/输入运维问题/)
+  await input.fill('最近半小时哪个接口最慢？')
+  const result = await ask(() => input.press('Enter'))
+  assert.equal(result.evidence.plan.range, '30m')
+  await turn.locator('.fact').first().click()
+  await home.locator('.performance .el-radio-button.is-active').getByText('30 分钟').waitFor()
+  await home.locator('.performance').getByText('返回全部接口').waitFor()
+  await tab.click()
+  await input.fill('最近一小时磁盘使用率趋势如何？')
+  await ask(() => panel.getByRole('button',{name:'发送'}).click())
+  await turn.locator('button.fact').filter({hasText:'有效点'}).first().click()
+  await home.locator('.trend .el-radio-button.is-active').getByText('1 小时').waitFor()
+  await tab.click()
+  await turn.locator('.tools summary').click()
+  await turn.getByText('历史曲线').waitFor()
+  await page.setViewportSize({width:390,height:844})
+  assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1), 'mobile assistant overflow')
+  await input.fill('登录 Redis 正常吗？')
+  await panel.getByRole('button',{name:'发送'}).click({trial:true, timeout:4500})
+  await shot('-agent-mobile')
+  const service = await ask(() => panel.getByRole('button',{name:'发送'}).click())
+  assert.equal(service.evidence.plan.target, 'redis')
+  await panel.getByRole('button',{name:'新对话'}).click()
+  await panel.locator('.welcome').waitFor()
+  await panel.locator('.recent button').first().click()
+  await turn.locator('.history-note').waitFor()
+  console.log('PASS assistant status, ranking, chart, evidence links, mobile and history')
+}
+
 async function alerts(page, home, shot, demo) {
   await home.getByRole('tab', { name: /告警中心/ }).click()
   const panel = home.locator('.ops-alerts')
@@ -179,10 +360,14 @@ async function alerts(page, home, shot, demo) {
     const row = panel.locator('.incident').filter({ hasText: 'Redis 演练实例' }).first()
     await row.waitFor()
     await shot('-alert-history')
+    const loadIncident = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/alerts/detail'))
     await row.click()
+    const saved = (await (await loadIncident).json()).data.event
+    assert.ok(saved.recoveredAt && saved.evidence.subject === 'demoRedis')
     await drawer.getByText('告警恢复', { exact: true }).waitFor()
     assert.ok(await drawer.evaluate(el => el.clientHeight >= innerHeight * 0.9), 'history drawer clipped')
-    await drawer.getByText('管理员确认', { exact: true }).waitFor()
+    // Automatic recovery can happen without a manual acknowledgement.
+    assert.equal(await drawer.getByText('管理员确认', { exact: true }).count(), saved.acknowledgedAt ? 1 : 0)
     assert.equal(await drawer.getByRole('button', { name: '确认告警' }).count(), 0)
     await shot('-alert-detail')
     await page.setViewportSize({ width: 390, height: 844 })
@@ -261,6 +446,9 @@ async function monitor(page, home, name, token) {
     await alerts(page, home, shot)
   } else {
     assert.equal(await home.getByRole('tab', { name: /告警中心/ }).count(), 0)
+    assert.equal(await home.getByRole('tab', { name: '运维助手' }).count(), 0)
+    assert.equal(await home.getByRole('tab', { name: '运维报告' }).count(), 0)
+    assert.equal(await home.locator('.highlights .digest').count(), 0)
     assert.equal(await home.getByRole('tab', { name: '性能分析' }).count(), 0)
     assert.equal(await home.getByRole('tab', { name: '日志管理' }).count(), 0)
   }
@@ -309,6 +497,19 @@ async function check(browser, name, count) {
       else await page.goto(target, { waitUntil: 'domcontentloaded' })
     }
     await page.waitForURL(target)
+    if (process.argv.includes('--reports')) {
+      const shot = suffix => page.screenshot({ path: path.join(lab, name + suffix + '.png'), animations:'disabled' })
+      await reports(page, home, shot)
+      assert.deepEqual(errors, [], 'browser page errors')
+      return
+    }
+    if (process.argv.includes('--agent')) {
+      const value = key => process.argv.includes(key) ? process.argv[process.argv.indexOf(key)+1] : null
+      const shot = suffix => page.screenshot({ path: path.join(lab, name + suffix + '.png'), animations:'disabled' })
+      await agent(page, home, shot, value('--down'), value('--resume'))
+      assert.deepEqual(errors, [], 'browser page errors')
+      return
+    }
     if (process.argv.includes('--demo')) {
       const shot = suffix => page.screenshot({ path: path.join(lab, name + suffix + '.png'), animations: 'disabled' })
       await alerts(page, home, shot, process.argv[process.argv.indexOf('--demo') + 1])
@@ -371,7 +572,7 @@ async function main() {
   try {
     for (const [user, count] of [['opsadmin', 7], ['opsviewer', 1], ['opsguest', 0]]) {
       await check(browser, user, count)
-      if (process.exitCode || process.argv.includes('--demo')) break
+      if (process.exitCode || ['--demo','--agent','--reports'].some(flag=>process.argv.includes(flag))) break
     }
   } finally {
     await browser.close()

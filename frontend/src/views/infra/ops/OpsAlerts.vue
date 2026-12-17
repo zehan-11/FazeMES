@@ -121,6 +121,8 @@
       :key="selected"
       :id="selected"
       :now="current?.now"
+      :can-diagnose="canDiagnose"
+      @diagnose="diagnose"
       :can-trace="canTrace"
       @close="selected = 0"
       @trace="$emit('trace', $event)"
@@ -138,12 +140,23 @@ import { states, subjects, reasons, showValue, condition } from './alertFormat'
 import OpsAlertDetail from './OpsAlertDetail.vue'
 import OpsAlertRules from './OpsAlertRules.vue'
 
-const props = defineProps<{ current?: AlertPage; failed: boolean; canTrace: boolean }>()
-defineEmits<{ trace: [id: string]; refresh: [] }>()
+const props = defineProps<{
+  current?: AlertPage
+  failed: boolean
+  canTrace: boolean
+  canDiagnose: boolean
+  initialId?: number
+}>()
+const emit = defineEmits<{
+  trace: [id: string]
+  refresh: []
+  diagnose: [id: number, history: boolean]
+}>()
+const diagnose = (id: number, history: boolean) => emit('diagnose', id, history)
 const configure = computed(() => checkPermi(['infra:ops:rule']))
 const mode = ref('active')
 const page = ref(1)
-const selected = ref(0)
+const selected = ref(props.initialId || 0)
 const readFailed = ref(false)
 const result = shallowRef<AlertPage>()
 const display = computed(() =>

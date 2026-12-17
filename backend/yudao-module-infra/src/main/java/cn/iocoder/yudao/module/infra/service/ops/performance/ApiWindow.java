@@ -4,7 +4,7 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /** One cumulative distribution per route and completion minute. Merge counts, never average percentiles. */
-final class ApiWindow {
+public final class ApiWindow {
     enum Outcome { OK, SYSTEM, BUSINESS, DENIED }
 
     static Outcome outcome(int status, Integer code, boolean thrown) {
@@ -16,7 +16,7 @@ final class ApiWindow {
 
     record Key(long minute, String method, String route) {}
     record Distribution(Map<Long, Long> ms, long sqlCount, long sqlNanos, long sqlErrors, String worstTrace) {}
-    record Summary(long requests, double qps, double avgMs, long p50, long p95, long p99, long maxMs,
+    public record Summary(long requests, double qps, double avgMs, long p50, long p95, long p99, long maxMs,
                    long systemErrors, long businessErrors, long denied, double errorRate, long slowRequests,
                    long sqlCount, double sqlPerRequest, double sqlMs, double sqlMsPerRequest, long sqlErrors,
                    String worstTrace) {}

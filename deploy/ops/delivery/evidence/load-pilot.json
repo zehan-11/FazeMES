@@ -1,0 +1,84 @@
+{
+  "instance": "ops-local-01",
+  "startedAt": 1797471595238,
+  "endedAt": 1797471619613,
+  "route": "/admin-api/mes/dashboard/production",
+  "clients": 40,
+  "requests": 1120,
+  "errors": 0,
+  "threshold": {
+    "threshold": 35,
+    "seconds": 0,
+    "failures": 2,
+    "recoveries": 3,
+    "minimum": 0
+  },
+  "clientMeanMs": 865.0,
+  "clientP95Ms": 1009.77,
+  "clientMaxMs": 1135.18,
+  "initialCpu": 9.1,
+  "cpuSamples": [
+    {
+      "at": 1797471597159,
+      "cpu": 11.21
+    },
+    {
+      "at": 1797471602394,
+      "cpu": 28.68
+    },
+    {
+      "at": 1797471607601,
+      "cpu": 29.2
+    },
+    {
+      "at": 1797471612799,
+      "cpu": 25.71
+    },
+    {
+      "at": 1797471618025,
+      "cpu": 25.11
+    }
+  ],
+  "initialPool": {
+    "active": 0,
+    "waiting": 0,
+    "waitCount": 6,
+    "maxActive": 8
+  },
+  "poolSamples": [
+    {
+      "at": 1797471597159,
+      "active": 8,
+      "waiting": 1,
+      "waitCount": 475,
+      "maxActive": 8,
+      "peakActive": 8,
+      "sqlErrors": 0
+    },
+    {
+      "at": 1797471607601,
+      "active": 2,
+      "waiting": 0,
+      "waitCount": 1045,
+      "maxActive": 8,
+      "peakActive": 8,
+      "sqlErrors": 0
+    },
+    {
+      "at": 1797471618025,
+      "active": 1,
+      "waiting": 0,
+      "waitCount": 1081,
+      "maxActive": 8,
+      "peakActive": 8,
+      "sqlErrors": 0
+    }
+  ],
+  "server15m": {
+    "requests": 1125,
+    "p95": 1003,
+    "maxMs": 1130,
+    "slowRequests": 61,
+    "sqlCount": 18002
+  }
+}

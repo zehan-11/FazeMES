@@ -1,0 +1,43 @@
+{
+  "instance": "ops-local-01",
+  "startedAt": 1797471692596,
+  "endedAt": 1797471714802,
+  "workers": 14,
+  "initialCpu": 11.93,
+  "cpuSamples": [
+    {
+      "at": 1797471695734,
+      "cpu": 35.31
+    },
+    {
+      "at": 1797471701000,
+      "cpu": 51.22
+    },
+    {
+      "at": 1797471706196,
+      "cpu": 52.17
+    },
+    {
+      "at": 1797471711435,
+      "cpu": 51.77
+    }
+  ],
+  "policy": {
+    "threshold": 35,
+    "seconds": 0,
+    "failures": 2,
+    "recoveries": 3,
+    "minimum": 0
+  },
+  "eventId": 34,
+  "trigger": 51.22,
+  "healthy": 3,
+  "recoveredAt": 1797471732085,
+  "restored": {
+    "threshold": 85,
+    "seconds": 60,
+    "failures": 1,
+    "recoveries": 3,
+    "minimum": 0
+  }
+}

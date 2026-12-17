@@ -1,0 +1,48 @@
+{
+  "route": "/admin-api/mes/dashboard/production",
+  "minutes": [
+    {
+      "at": "2026-12-17 09:39:00",
+      "requests": 200,
+      "slowRequests": 47,
+      "maxMs": 1130,
+      "errors": 0
+    },
+    {
+      "at": "2026-12-17 09:40:00",
+      "requests": 921,
+      "slowRequests": 14,
+      "maxMs": 1015,
+      "errors": 0
+    },
+    {
+      "at": "2026-12-17 09:42:00",
+      "requests": 1121,
+      "slowRequests": 84,
+      "maxMs": 1208,
+      "errors": 0
+    }
+  ],
+  "trace": [
+    {
+      "category": "performance",
+      "time": 1797471757067,
+      "durationMs": 1208,
+      "sqlCount": 16,
+      "code": 0,
+      "httpStatus": 200
+    },
+    {
+      "category": "access",
+      "time": 1797471757067,
+      "durationMs": 1208,
+      "sqlCount": 16,
+      "code": 0,
+      "httpStatus": 200
+    },
+    {
+      "category": "application",
+      "time": 1797471755861
+    }
+  ]
+}

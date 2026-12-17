@@ -1,7 +1,7 @@
 #requires -Version 7.4
 [CmdletBinding()]
 param(
-    [ValidateSet('start','restart','restart-backend','restart-frontend','restart-probe','stop','status','migrate','data','probe','retention','demo-start','demo-stop')]
+    [ValidateSet('start','restart','restart-backend','restart-frontend','restart-probe','stop','status','migrate','data','probe','retention','demo-start','demo-stop','model-start','model-stop')]
     [string]$Action='start',
     [switch]$KeepAlive,
     [switch]$LegacyDashboard,
@@ -11,7 +11,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath "$PSScriptRoot/../..").Path
 $lab = Join-Path $root '.runtime\ops'
-$ports = [ordered]@{mysql=3326; redis=6396; demoRedis=6397; backend=48086; frontend=5186}
+$ports = [ordered]@{mysql=3326; redis=6396; demoRedis=6397; backend=48086; frontend=5186; opsModel=11586}
+$ollama = (Get-Command ollama.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
 $redisExe = "$root\.runtime\redis-bin\redis-server.exe"
 $env:PYTHONDONTWRITEBYTECODE = '1'
 
@@ -33,6 +34,13 @@ function Get-OpsProcess([string]$Name) {
     $saved = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
     $proc = Get-Process -Id $saved.id -ErrorAction SilentlyContinue
     if (!$proc -or $proc.StartTime.ToUniversalTime().Ticks -ne $saved.start) { return }
+    if ($Name -eq 'opsModel') {
+        if (!$ollama -or $proc.Path -ne $ollama -or $proc.CommandLine -notmatch '\s"serve"$' -or
+            !(Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort $ports.opsModel -State Listen -OwningProcess $proc.Id -ErrorAction SilentlyContinue)) {
+            throw 'Cannot verify isolated model server and port'
+        }
+        return $proc
+    }
     if (!$proc.CommandLine -or !$proc.CommandLine.Contains("$lab\")) { throw "Cannot verify $Name PID $($proc.Id)" }
     if ($Name -eq 'demoRedis' -and ($proc.Path -ne $redisExe -or
         !$proc.CommandLine.Contains('"' + "$lab\demo-redis.conf" + '"'))) { throw 'Unexpected demo process' }
@@ -97,7 +105,28 @@ function Start-OpsDemo {
     Start-OpsService demoRedis $redisExe @("$lab\demo-redis.conf")
 }
 
+function Start-OpsModel {
+    if ((Test-OpsPort $ports.opsModel) -and !(Get-OpsProcess opsModel)) { throw 'Port 11586 already in use' }
+    if (!$ollama) {
+        Write-Warning 'Local Ollama unavailable. The assistant will show verified evidence without AI analysis.'
+        return
+    }
+    Start-OpsService opsModel $ollama @('serve') $lab @{
+        OLLAMA_HOST='127.0.0.1:11586'; OLLAMA_NO_CLOUD='1'; OLLAMA_NUM_PARALLEL='1'
+        OLLAMA_DEBUG='false'; OLLAMA_KEEP_ALIVE='5m'
+    }
+}
+
 Invoke-OpsHelper setup
+if ($Action -eq 'model-start') {
+    Start-OpsModel
+    if ($KeepAlive -and $ollama) { Wait-Process -Id (Get-OpsProcess opsModel).Id }
+    return
+}
+if ($Action -eq 'model-stop') {
+    Stop-OpsApp opsModel
+    return
+}
 if ($Action -eq 'demo-stop') {
     Stop-OpsApp demoRedis
     if (Test-OpsPort $ports.demoRedis) { throw 'Unowned port 6397 left untouched' }
@@ -118,7 +147,7 @@ if ($Action -eq 'status') {
     return
 }
 if ($Action -eq 'stop') {
-    foreach ($name in 'probe','frontend','backend','demoRedis','redis','mysql') {
+    foreach ($name in 'probe','frontend','backend','opsModel','demoRedis','redis','mysql') {
         $proc = Get-OpsProcess $name
         if (!$proc) { continue }
         if ($name -eq 'mysql') {
@@ -174,6 +203,7 @@ if ($fresh) { Invoke-OpsHelper bootstrap }
 Invoke-OpsHelper migrate
 Start-OpsService redis $redisExe @("$lab\redis.conf")
 if ($Action -in 'start','data','probe','restart') { Start-OpsDemo }
+if ($Action -in 'start','restart') { Start-OpsModel }
 if ($Action -eq 'probe') {
     Start-OpsProbe
     if ($KeepAlive) { Wait-Process -Id (Get-OpsProcess probe).Id }

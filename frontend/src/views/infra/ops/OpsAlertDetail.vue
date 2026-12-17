@@ -72,6 +72,13 @@
       </dl>
       <div class="buttons">
         <el-button
+          v-if="canDiagnose"
+          type="primary"
+          :disabled="failed"
+          @click="$emit('diagnose', item.id, false)"
+          >AI 诊断</el-button
+        >
+        <el-button
           v-if="!item.acknowledgedAt && !item.recoveredAt"
           :disabled="failed"
           :loading="saving"
@@ -106,9 +113,12 @@
       </el-timeline>
       <h3>诊断记录</h3>
       <p v-if="!detail.diagnoses.length">尚无关联诊断</p>
-      <p v-for="d in detail.diagnoses" :key="d.id"
-        >#{{ d.id }} · {{ d.status }} · {{ formatDate(d.at) }}</p
-      >
+      <p v-for="d in detail.diagnoses" :key="d.id">
+        <el-button v-if="canDiagnose" link type="primary" @click="$emit('diagnose', d.id, true)">
+          #{{ d.id }} · {{ d.status === 'AI' ? 'AI 分析' : '证据记录' }} · {{ formatDate(d.at) }}
+        </el-button>
+        <span v-else>{{ formatDate(d.at) }}</span>
+      </p>
     </div>
     <el-skeleton v-else-if="!failed" animated :rows="8" />
   </el-drawer>
@@ -121,8 +131,13 @@ import { formatDate } from '@/utils/formatTime'
 import { duration } from './format'
 import { states, subjects, reasons, showValue, condition } from './alertFormat'
 
-const props = defineProps<{ id: number; now?: number; canTrace: boolean }>()
-const emit = defineEmits<{ close: []; trace: [id: string]; refresh: [] }>()
+const props = defineProps<{ id: number; now?: number; canTrace: boolean; canDiagnose: boolean }>()
+const emit = defineEmits<{
+  close: []
+  trace: [id: string]
+  refresh: []
+  diagnose: [id: number, history: boolean]
+}>()
 const visible = ref(true)
 const detail = shallowRef<AlertDetail>()
 const item = computed(() => detail.value?.event)

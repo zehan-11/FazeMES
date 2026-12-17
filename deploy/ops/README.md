@@ -1,8 +1,29 @@
-# FazeMES 智能运维中心 · 第五阶段
+# FazeMES 智能运维中心 · 第八阶段
+
+**现场演示**　[打开独立运维中心](http://127.0.0.1:5186/infra/ops) · [答辩点击顺序和讲稿](delivery/11-defense.md) · [Redis 故障回放](delivery/07-incident.md) · [四份可直接回读的报告](delivery/08-json.md)
+
+| 交付内容 | 入口 |
+|---|---|
+| 设计和启动 | [01 模块设计](delivery/01-design.md) · [02 部署启动](delivery/02-start.md) · [03 数据库初始化](delivery/03-database.md) · [04 接口文档](delivery/04-api.md) |
+| 验收和证据 | [05 功能测试](delivery/05-tests.md) · [06 性能优化](delivery/06-performance.md) · [07 故障演练](delivery/07-incident.md) · [08 JSON 报告](delivery/08-json.md) |
+| 交接与答辩 | [09 Java 组件](delivery/09-components.md) · [10 组员交接](delivery/10-handoff.md) · [11 答辩步骤](delivery/11-defense.md) |
+
+在仓库根目录执行以下命令。第一行离线核对已提交的记录和原始性能样本。第二行使用项目已有的 Node 和前端 markdown-it 生成一个新目录及同名 ZIP。解压后打开 `index.html` 即可离线浏览，目录中保留可编辑的 Markdown、初始化 SQL、JMeter 计划、分组原始数据和报告附件。打包程序只取指定文件，不读取运行目录中的配置和账号。
+
+```powershell
+python -B -X utf8 .\deploy\ops\deliver.py
+python -B -X utf8 .\deploy\ops\deliver.py --build (Join-Path '.runtime\ops' ('FazeMES-运维交付-' + (Get-Date -Format yyyyMMdd-HHmmss)))
+```
+
+第八阶段测试仅在独立环境完成。与 A、B、C 联调时先核对[待接入目标和数据约定](delivery/10-handoff.md)。下文保留各阶段的运行及复验方法。
+
+用 `opsadmin` 打开[智能运维中心](http://127.0.0.1:5186/infra/ops)。运行概览可查看已接入服务、未恢复告警、近 15 分钟慢接口和 P95 趋势。进入「运维报告」可以生成监控快照、性能分析和故障诊断报告，导出 JSON 并重新读取。详见[第七阶段演示、接口和验收记录](reports.md)。
+
+用 `opsadmin` 打开[运维助手](http://127.0.0.1:5186/infra/ops)，可查询系统状态、分析接口、从告警发起 AI 诊断、追问并重新验证恢复。[第六阶段演示与验收](agent.md)包含本地模型要求、逐步操作、故障演练和实测结果。模型仅使用本机 Ollama 中已有的 `qwen2.5:0.5b`。模型不可用时显示已采集的证据和规则建议。
 
 登录 [智能运维中心](http://127.0.0.1:5186/infra/ops)，可查看主机、JVM、Druid、Redis 的最新数据和历史趋势，检查本机五个服务的可用性。「告警中心」显示未恢复和历史事件，支持确认、追踪日志与配置规则。可按[第五阶段演练与验收](alerts.md)完成一次独立 Redis 故障演示。
 
-「性能分析」提供慢接口排行、响应时间分布、请求量、错误率、SQL 统计、同期资源曲线和生产大屏的[优化实测](results/README.md)。「日志管理」可以检索 Log4j2 当前文件和历史归档、追踪请求并导出脱敏记录。「环境与权限」用于复查基础依赖、运维表和当前账号权限。采集、独立探测与告警计算均不依赖浏览器。大模型诊断和报告留待后续阶段。
+「性能分析」提供慢接口排行、响应时间分布、请求量、错误率、SQL 统计、同期资源曲线和生产大屏的[优化实测](results/README.md)。「日志管理」可以检索 Log4j2 当前文件和历史归档、追踪请求并导出脱敏记录。「环境与权限」用于复查基础依赖、运维表和当前账号权限。采集、独立探测与告警计算均不依赖浏览器。
 
 ## 启动和验收
 
@@ -24,7 +45,7 @@ pwsh -NoProfile -File .\deploy\ops\lab.ps1 retention
 
 首次启动会初始化独立数据目录，从仓库中的系统 SQL、MES 初始化脚本与现有迁移创建基础数据，再运行 [schema.sql](schema.sql)、[menu.sql](menu.sql)、[services.sql](services.sql) 和 [alerts.sql](alerts.sql)。使用已有 Maven 缓存离线打包，首次编译需要几分钟。短生命周期的启动终端可在 `start` 或重启命令后加 `-KeepAlive`，另开终端验收。脚本只绑定本机回环地址，发现其他进程占用端口时中止。
 
-从第四阶段升级时先运行 `lab.ps1 restart`，再运行 `lab.ps1 restart-probe`，让独立探针载入新增的演练目标。规则初始化保留已有配置和历史。重启期间检测到的真实中断也会记录。
+从第五或第六阶段升级，运行 `pwsh -NoProfile -File .\deploy\ops\lab.ps1 restart` 即可复用原有诊断表、报告表、权限、规则和历史。从第四阶段升级时还需运行 `lab.ps1 restart-probe`，让独立探针载入演练目标。重启期间检测到的真实中断也会记录。
 
 独立启动脚本自动选择 Maven 的 `ops-log4j2` 配置。运维 JAR 采用 `spring-boot-starter-log4j2`，打包时排除 Logback 及反向桥接，校验实际日志实现和布局插件。原有 SLF4J 调用、默认构建的 Logback 选择保持不变。若新机器的 Maven 缓存缺少依赖，可在允许联网的环境从仓库根目录执行以下命令准备构建副本，再运行上面的启动命令。
 
@@ -42,6 +63,7 @@ if (!(Test-Path $maven)) { $maven = 'mvn.cmd' }
 | MySQL | 127.0.0.1 的 3326 端口，独立库 `fazemes_ops` |
 | Redis | 127.0.0.1 的 6396 端口，DB 0，仅测试用 |
 | Redis 演练实例 | 127.0.0.1 的 6397 端口，独立进程、目录及随机口令，不接业务或登录 |
+| 运维模型 | 本机 11586 端口，独立 Ollama 进程，关闭云端功能。启动脚本不下载模型 |
 | 独立探测器 | 本机 Python 进程，不开放端口。状态表中 probe 的 Listening 表示进程存在且最近 20 秒更新过心跳 |
 | 本地配置、构建副本与运行日志 | `.runtime/ops/` 与 `.runtime/ops/logs/` |
 
@@ -49,8 +71,8 @@ if (!(Test-Path $maven)) { $maven = 'mvn.cmd' }
 
 | 账号 | 预期结果 |
 |---|---|
-| `opsadmin` | 显示智能运维中心，检查 4 项基础依赖、10 张表和 7 项授权。可查看性能分析，检索、追踪、导出日志，处理告警、配置规则和查询已有工单分页 |
-| `opsviewer` | 可以进入运维中心，只获得 `infra:ops:monitor`，无日志、告警和性能页签，相应接口返回业务码 403，无权打开旧服务器监控接口 |
+| `opsadmin` | 显示智能运维中心，检查 4 项基础依赖、10 张表和 7 项授权。可查看性能分析，检索、追踪、导出日志，处理告警、配置规则，使用运维助手，生成与读取报告，查询已有工单分页 |
+| `opsviewer` | 可以进入运维中心，只获得 `infra:ops:monitor`，无日志、告警、性能、运维助手和报告页签，相应接口返回业务码 403，无权打开旧服务器监控接口 |
 | `opsguest` | 登录后不显示运维菜单，直接请求基础检查接口返回业务码 403 |
 | 未登录 | 基础检查接口返回业务码 401 |
 
@@ -72,7 +94,7 @@ pwsh -NoProfile -File .\deploy\ops\lab.ps1 stop
 
 ## 页面演示与采集口径
 
-1. 在「运行概览」点击 CPU、物理内存、JVM 堆或连接池卡片，趋势随之切换。下拉框可选择其他指标。切换 15 分钟、1 小时、24 小时和 7 天。首次启动只展示已有时段，空档不补零。暂停刷新或关闭页面一分钟后再打开，核对后台采样仍在推进。
+1. 在「运行概览」点击 CPU、物理内存、JVM 堆或连接池卡片，趋势随之切换。下拉框可选择其他指标。切换 15 分钟、30 分钟、1 小时、6 小时、24 小时和 7 天。首次启动只展示已有时段，空档不补零。暂停刷新或关闭页面一分钟后再打开，核对后台采样仍在推进。
 2. 核对 JVM 运行时长、线程、GC 和各磁盘可用空间。Java 管理接口约每 5 秒采样，磁盘每 60 秒更新，连接池每 10 秒更新，期间复用最近值。GC 增量基于同一次 JVM 运行的相邻有效采样，首次采样或间隔达到 15 秒时缺省。磁盘趋势取各分区最高使用率。
 3. 在「数据库与缓存」查看 Druid 的连接数、等待和 SQL 耗时。SQL 总计取当前实例统计，列表按累计耗时选取最多 50 项，可在表内按最长耗时等字段排序。只返回 SHA-256 指纹前 16 位、操作类型与统计量。Redis 使用 INFO 获取内存、连接数及累计命中率，未发生键查询时命中率为空。
 4. 在「服务状态」查看每个已接入目标最近 60 次检查，按服务或「只看异常」筛选。色条从左至右由旧到新，表示实际检查次数。检查超时未更新时状态显示过期。Nginx、RabbitMQ、MySQL 从库预置为未接入。
@@ -96,7 +118,7 @@ python -B -X utf8 .\deploy\ops\verify_monitor.py --restart after
 
 ### 现场演示性能分析与大屏优化
 
-1. 以 `opsadmin` 进入「性能分析」。选择 15 分钟、1 小时或 6 小时，在「慢接口排行」按 P95、最慢耗时、错误率、请求数或每请求 SQL 排序。点击接口路径查看该接口的分位数、QPS、错误分类和慢请求数量。左图可切换衡量指标，右图可切换 CPU、内存与堆、连接池使用率和 GC 耗时。
+1. 以 `opsadmin` 进入「性能分析」。选择 15 分钟、30 分钟、1 小时或 6 小时，在「慢接口排行」按 P95、最慢耗时、错误率、请求数或每请求 SQL 排序。点击接口路径查看该接口的分位数、QPS、错误分类和慢请求数量。左图可切换衡量指标，右图可切换 CPU、内存与堆、连接池使用率和 GC 耗时。
 2. 筛选 `/mes/dashboard/production`。点击「追踪」按追踪 ID 打开日志，在访问记录中查看业务码、请求耗时、SQL 次数、执行时间和异常数。该按钮还需要日志权限。日志原件可能已过期，查不到时可重新发起请求。
 3. 打开「优化实测」，切换 1、10、30、50 并发，查看同一组测试的前后结果。弹窗读取已验收的实验存档，实时曲线读取当前实例。即使日常日志已轮转，仍可展示实验数据。[测试条件、原始数据和对照图](results/README.md) 随仓库保存。
 4. 借助下面两条命令在独立库产生可复查的请求，运行后在页面刷新。第一条只在首次执行时新增 `OPS4-` 测试样本，含 25 张开工工单、73 行物料需求、专用物料和相关库存、预留及领退料记录。仅适用于独立测试库自带的基础数据。脚本检查 MySQL 端口、数据目录、保留 ID 范围及来源，遇到冲突中止，已有记录不会被覆盖。
@@ -215,7 +237,7 @@ pwsh -NoProfile -File .\deploy\ops\lab.ps1 restart-backend
 
 指标名包括 `cpu`、`processCpu`、`memory`、`disk`、`heap`、`heapUsed`、`nonHeapUsed`、`threads`、`blocked`、`deadlocked`、`gcDelta`、`gcTimeDelta`、`connections`、`poolUsage`、`waiting`、`sqlCount`、`sqlErrors`、`redisMemory`、`redisClients`、`redisHitRate`。占用率和命中率用百分数，内存容量用字节，耗时用毫秒。
 
-`15m` 与 `1h` 使用原始观测，`24h` 读取每分钟均值，`7d` 按 15 分钟对分钟均值再平均。末尾未汇总的时段从原始样本读取。图表的均值和最高值按当前范围的有效点统计。后台按实例和租户保存原始记录与分钟均值，连接池另按池 ID 保存。
+`15m`、`30m`、`1h`、`6h` 使用原始观测，`24h` 读取每分钟均值，`7d` 按 15 分钟对分钟均值再平均。末尾未汇总的时段从原始样本读取。图表的均值和最高值按当前范围的有效点统计。后台按实例和租户保存原始记录与分钟均值，连接池另按池 ID 保存。
 
 日志接口使用 `POST /admin-api/infra/ops/logs/search` 和 `POST /admin-api/infra/ops/logs/export`。两者均要求同时持有 `infra:ops:monitor` 和 `infra:ops:log` 并通过当前租户校验。请求为 JSON 对象，以下字段均可选。
 
@@ -232,7 +254,7 @@ pwsh -NoProfile -File .\deploy\ops\lab.ps1 restart-backend
 
 ### 性能接口
 
-`GET /admin-api/infra/ops/performance?range=15m` 要求同时持有 `infra:ops:monitor`、`infra:ops:performance` 并通过当前租户校验。范围支持 `15m`、`1h`、`6h`，含当前未结束的分钟。精确选择一个接口时同时传 `method` 和 `route`，例如 `GET` 和 `/admin-api/mes/dashboard/production`。单接口过滤只作用于摘要和趋势，仍保留全部排行及同期主机资源，便于切换。
+`GET /admin-api/infra/ops/performance?range=15m` 要求同时持有 `infra:ops:monitor`、`infra:ops:performance` 并通过当前租户校验。范围支持 `15m`、`30m`、`1h`、`6h`，含当前未结束的分钟。精确选择一个接口时同时传 `method` 和 `route`，例如 `GET` 和 `/admin-api/mes/dashboard/production`。单接口过滤只作用于摘要和趋势，仍保留全部排行及同期主机资源，便于切换。
 
 | 字段 | 计算口径 |
 |---|---|

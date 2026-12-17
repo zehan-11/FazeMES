@@ -16,6 +16,7 @@ import java.util.*;
 import static cn.iocoder.yudao.framework.common.exception.enums.GlobalErrorCodeConstants.BAD_REQUEST;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.infra.service.ops.alert.AlertLifecycle.*;
+import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId;
 
 @Service
 @ConditionalOnProperty(name = "fazemes.ops.enabled", havingValue = "true")
@@ -96,12 +97,32 @@ public class OpsAlerts {
         return rows.get(0);
     }
 
+    /** Scope and match by the recorded target, including incidents beyond the first page. */
+    public Optional<Event> latest(String metric, String subject, long since) {
+        String filter = " AND last_seen_at>=?";
+        List<Object> args = new ArrayList<>(List.of(tenant, instance, new Timestamp(since)));
+        if (metric != null) {
+            filter += " AND evidence->>'$.metric'=?";
+            args.add(metric);
+        }
+        if ("redisAny".equals(subject)) {
+            filter += " AND evidence->>'$.subject' IN ('redis','demoRedis')";
+        } else if (subject != null) {
+            filter += " AND evidence->>'$.subject'=?";
+            args.add(subject);
+        }
+        return jdbc.query(SELECT + filter + " ORDER BY started_at DESC,id DESC LIMIT 1", OpsAlerts::read,
+                args.toArray()).stream().findFirst();
+    }
+
     public Detail detail(long id) {
         var event = find(id, false);
         var diagnoses = jdbc.query("""
-                SELECT id,status,create_time FROM infra_ops_diagnosis WHERE tenant_id=? AND alert_id=?
+                SELECT id,status,create_time FROM infra_ops_diagnosis WHERE tenant_id=? AND alert_id=? AND creator=?
+                AND evidence->>'$.instance'=?
                 ORDER BY create_time DESC LIMIT 20
-                """, (r, i) -> new Diagnosis(r.getLong(1), r.getString(2), r.getTimestamp(3).getTime()), tenant, id);
+                """, (r, i) -> new Diagnosis(r.getLong(1), r.getString(2), r.getTimestamp(3).getTime()),
+                tenant, id, String.valueOf(getLoginUserId()), instance);
         return new Detail(instance, System.currentTimeMillis(), event, diagnoses);
     }
 

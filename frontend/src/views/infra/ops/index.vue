@@ -3,7 +3,13 @@
     <header class="row">
       <div>
         <h1>智能运维中心</h1>
-        <p v-if="tab === 'alerts'" class="muted"
+        <p v-if="tab === 'reports'" class="muted"
+          >{{ overview?.instanceId || '当前实例' }} · 历史快照与 JSON 一致性校验</p
+        >
+        <p v-else-if="tab === 'agent'" class="muted"
+          >{{ overview?.instanceId || '当前实例' }} · 本地模型与只读运维工具</p
+        >
+        <p v-else-if="tab === 'alerts'" class="muted"
           >{{ alerts?.instance || '当前实例' }} · 每 5 秒刷新告警</p
         >
         <p v-else-if="tab === 'logs'" class="muted"
@@ -17,7 +23,7 @@
           {{ sample ? '最后采样 ' + formatDate(sample.sampledAt) : '等待读取运行数据' }}</p
         >
       </div>
-      <div v-if="!['access', 'logs', 'performance', 'alerts'].includes(tab)" class="row actions">
+      <div v-if="liveTabs.includes(tab)" class="row actions">
         <el-switch v-model="automatic" active-text="每 5 秒刷新" aria-label="自动刷新" />
         <el-button :loading="manual" @click="refresh(true)"
           ><Icon v-if="!manual" icon="ep:refresh" class="mr-6px" />刷新</el-button
@@ -34,22 +40,46 @@
         </template>
       </el-tab-pane>
     </el-tabs>
-    <OpsAccess v-if="tab === 'access'" />
+    <OpsAgent
+      v-if="agentMounted && canUseAgent"
+      v-show="tab === 'agent'"
+      :task="agentTask"
+      :can-report="canReport"
+      @report="(id) => openReport({ type: 'DIAGNOSIS', diagnosisId: id })"
+      @evidence="openEvidence"
+    />
+    <OpsReports
+      v-if="tab === 'reports' && canReport"
+      :initial="reportInput"
+      :can-performance="canReadPerformance"
+      :can-agent="canUseAgent"
+      @incident="openIncident"
+      @diagnosis="(id) => openAgent(id, true)"
+      @agent="tab = 'agent'"
+    />
+    <OpsAccess v-else-if="tab === 'access'" />
     <OpsAlerts
       v-else-if="tab === 'alerts' && canReadAlerts"
       :current="alerts"
       :failed="alertFailure"
       :can-trace="canReadLogs"
+      :can-diagnose="canUseAgent"
+      :initial-id="alertId"
+      @diagnose="openAgent"
       @trace="openTrace"
       @refresh="refreshAlerts"
     />
-    <OpsLogs v-else-if="tab === 'logs' && canReadLogs" :initial-trace="trace" />
+    <OpsLogs v-else-if="tab === 'logs' && canReadLogs" :initial-trace="trace" :filter="logFilter" />
     <OpsPerformance
       v-else-if="tab === 'performance' && canReadPerformance"
+      :initial-route="apiRoute"
+      :initial-range="apiRange"
       :can-trace="canReadLogs"
+      :can-report="canReport"
+      @report="(range) => openReport({ type: 'PERFORMANCE', range })"
       @trace="openTrace"
     />
-    <template v-else>
+    <template v-else-if="tab !== 'agent'">
       <el-alert
         v-if="warning"
         :type="failed ? 'error' : 'warning'"
@@ -66,6 +96,22 @@
       <template v-else-if="sample && overview">
         <OpsDatabase v-if="tab === 'database'" :sample="sample" />
         <template v-else>
+          <OpsHighlights
+            ref="highlights"
+            :overview="overview"
+            :fresh="fresh && overview.now - sample.sampledAt <= 15000"
+            :alerts="alerts"
+            :alert-failure="alertFailure"
+            :can-alert="canReadAlerts"
+            :can-performance="canReadPerformance"
+            :can-agent="canUseAgent"
+            :can-report="canReport"
+            @services="tab = 'services'"
+            @incident="openIncident"
+            @route="openPerformance"
+            @agent="tab = 'agent'"
+            @report="openReport({ type: 'MONITOR' })"
+          />
           <div class="cards">
             <button
               v-for="card in cards"
@@ -91,7 +137,7 @@
             </button>
           </div>
           <div class="overview-grid">
-            <OpsTrend v-model="metric" :refresh-at="overview.now" />
+            <OpsTrend v-model="metric" :initial-range="metricRange" :refresh-at="overview.now" />
             <OpsServices
               :services="overview.services"
               compact
@@ -146,13 +192,18 @@
 </template>
 
 <script setup lang="ts">
-import { getOpsOverview, type OpsOverview } from '@/api/infra/ops'
+import { getOpsOverview, type OpsOverview, type ApiRoute } from '@/api/infra/ops'
+import type { EvidenceLink } from '@/api/infra/ops/agent'
+import type { ReportInput } from '@/api/infra/ops/reports'
 import { getAlerts, type AlertPage } from '@/api/infra/ops/alerts'
 import { ElNotification } from 'element-plus'
 import { formatDate } from '@/utils/formatTime'
 import { checkPermi } from '@/utils/permission'
 import OpsAccess from './OpsAccess.vue'
 import OpsAlerts from './OpsAlerts.vue'
+import OpsAgent from './OpsAgent.vue'
+import OpsHighlights from './OpsHighlights.vue'
+import OpsReports from './OpsReports.vue'
 import OpsLogs from './OpsLogs.vue'
 import OpsPerformance from './OpsPerformance.vue'
 import OpsDatabase from './OpsDatabase.vue'
@@ -161,9 +212,22 @@ import OpsTrend from './OpsTrend.vue'
 import { bytes, duration, percent } from './format'
 
 defineOptions({ name: 'InfraOps' })
+const liveTabs = ['overview', 'database', 'services']
+const highlights = ref<InstanceType<typeof OpsHighlights>>()
+const canReport = computed(
+  () => checkPermi(['infra:ops:monitor']) && checkPermi(['infra:ops:report'])
+)
 const canReadLogs = computed(() => checkPermi(['infra:ops:log']))
 const canReadAlerts = computed(() => checkPermi(['infra:ops:alert']))
 const canReadPerformance = computed(() => checkPermi(['infra:ops:performance']))
+const canUseAgent = computed(
+  () =>
+    canReadAlerts.value &&
+    canReadLogs.value &&
+    canReadPerformance.value &&
+    checkPermi(['infra:ops:monitor']) &&
+    checkPermi(['infra:ops:agent'])
+)
 const tabs = computed(() => ({
   overview: '运行概览',
   database: '数据库与缓存',
@@ -171,9 +235,68 @@ const tabs = computed(() => ({
   ...(canReadPerformance.value ? { performance: '性能分析' } : {}),
   ...(canReadLogs.value ? { logs: '日志管理' } : {}),
   ...(canReadAlerts.value ? { alerts: '告警中心' } : {}),
+  ...(canUseAgent.value ? { agent: '运维助手' } : {}),
+  ...(canReport.value ? { reports: '运维报告' } : {}),
   access: '环境与权限'
 }))
 const tab = ref('overview')
+const agentMounted = ref(false)
+const agentTask = shallowRef<{ id: number; history: boolean }>()
+const alertId = ref<number>()
+const logFilter = shallowRef<{ category: string; from: number; to: number }>()
+const metricRange = ref<string>()
+const apiRange = ref<string>()
+const apiRoute = shallowRef<ApiRoute>()
+const reportInput = shallowRef<ReportInput>()
+function openReport(input: ReportInput) {
+  if (!canReport.value) return
+  reportInput.value = input
+  tab.value = 'reports'
+}
+function openIncident(id?: number) {
+  if (!canReadAlerts.value) return
+  alertId.value = id
+  tab.value = 'alerts'
+}
+function openPerformance(route?: ApiRoute) {
+  if (!canReadPerformance.value) return
+  apiRoute.value = route
+  apiRange.value = '15m'
+  tab.value = 'performance'
+}
+function openAgent(id: number, history = false) {
+  if (!canUseAgent.value) return
+  agentTask.value = { id, history }
+  tab.value = 'agent'
+}
+function openEvidence(fact: EvidenceLink, at: number) {
+  const key = fact.key
+  if (fact.destination === 'logs' && key) {
+    if (/^[0-9a-f]{32}$/.test(key)) return openTrace(key)
+    const minutes: Record<string, number> = {
+      '15m': 15,
+      '30m': 30,
+      '1h': 60,
+      '6h': 360,
+      '24h': 1440,
+      '7d': 10080
+    }
+    logFilter.value = { category: key, from: at - minutes[fact.range] * 60000, to: at }
+  }
+  if (fact.destination === 'alerts') alertId.value = key ? Number(key) : undefined
+  if (fact.destination === 'performance' && key) {
+    const [method, route] = key.split(' ')
+    apiRoute.value = { method, route }
+    apiRange.value = fact.range
+  }
+  if (fact.destination === 'metric') {
+    metric.value = key || 'cpu'
+    metricRange.value = fact.range
+    tab.value = 'overview'
+    return
+  }
+  tab.value = fact.destination
+}
 const trace = ref('')
 function openTrace(id: string) {
   if (!canReadLogs.value) return
@@ -181,7 +304,18 @@ function openTrace(id: string) {
   tab.value = 'logs'
 }
 watch(tab, (value) => {
-  if (value !== 'logs') trace.value = ''
+  if (value === 'agent') agentMounted.value = true
+  if (value !== 'logs') {
+    trace.value = ''
+    logFilter.value = undefined
+  }
+  if (value !== 'alerts') alertId.value = undefined
+  if (value !== 'reports') reportInput.value = undefined
+  if (value !== 'overview') metricRange.value = undefined
+  if (value !== 'performance') {
+    apiRange.value = undefined
+    apiRoute.value = undefined
+  }
 })
 const overview = shallowRef<OpsOverview>()
 const sample = computed(() => overview.value?.sample)
@@ -269,14 +403,15 @@ let timer: number | undefined
 async function refresh(explicit = false) {
   if (
     running ||
-    (!explicit &&
-      (!automatic.value ||
-        document.hidden ||
-        ['access', 'logs', 'performance', 'alerts'].includes(tab.value)))
+    (!explicit && (!automatic.value || document.hidden || !liveTabs.includes(tab.value)))
   )
     return
   running = true
   manual.value = explicit
+  if (explicit) {
+    void highlights.value?.refresh(true)
+    void refreshAlerts()
+  }
   try {
     const data = await getOpsOverview()
     if (explicit || automatic.value) overview.value = data

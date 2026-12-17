@@ -21,7 +21,8 @@ public class OpsHistory {
             "nonHeapUsed", "threads", "blocked", "deadlocked", "gcDelta", "gcTimeDelta", "disk",
             "connections", "poolUsage", "waiting", "sqlCount", "sqlErrors", "redisMemory", "redisClients",
             "redisHitRate");
-    private static final Map<String, Integer> RANGES = Map.of("15m", 900, "1h", 3600, "24h", 86400, "7d", 604800);
+    private static final Map<String, Integer> RANGES = Map.of("15m", 900, "30m", 1800, "1h", 3600,
+            "6h", 21600, "24h", 86400, "7d", 604800);
     private static final long MINUTE = 60_000L;
 
     private final JdbcTemplate jdbc;
