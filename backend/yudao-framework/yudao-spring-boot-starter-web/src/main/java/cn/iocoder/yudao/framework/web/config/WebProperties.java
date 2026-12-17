@@ -11,6 +11,9 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 
+import java.util.ArrayList;
+import java.util.List;
+
 @ConfigurationProperties(prefix = "yudao.web")
 @Validated
 @Data
@@ -26,6 +29,14 @@ public class WebProperties {
     @NotNull(message = "Admin UI 不能为空")
     @Valid
     private Ui adminUi;
+
+    /**
+     * 跨域允许的来源模式（支持 Ant 风格模式）。
+     *
+     * 默认保留 * 以兼容本地多个端口；生产环境应显式配置可信前端域名，
+     * 避免任意站点携带浏览器Cookie访问受保护接口。
+     */
+    private List<String> corsAllowedOriginPatterns = new ArrayList<>(List.of("*"));
 
     @Data
     @AllArgsConstructor

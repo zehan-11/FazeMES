@@ -120,6 +120,7 @@ public class MesDvMachineryController {
 
     @GetMapping("/get-import-template")
     @Operation(summary = "获得设备导入模板")
+    @PreAuthorize("@ss.hasPermission('mes:dv-machinery:import')")
     public void importTemplate(HttpServletResponse response) throws IOException {
         // 手动创建导出 demo
         List<MesDvMachineryImportExcelVO> list = Collections.singletonList(

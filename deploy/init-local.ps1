@@ -1,21 +1,34 @@
 #requires -Version 7.0
 [CmdletBinding()]
 param([switch]$CoreOnly,
-      [string]$MysqlClient = 'D:\MySQL\MySQL Server 8.0\bin\mysql.exe',
-      [string]$MysqlServer = 'D:\MySQL\MySQL Server 8.0\bin\mysqld.exe',
+      [string]$MysqlClient,
+      [string]$MysqlServer,
       [string]$ExistingMysqlSecrets)
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $runtimeRoot = Join-Path $projectRoot '.runtime'
 . (Join-Path $PSScriptRoot 'local-tools.ps1')
+if (-not $MysqlClient) { $MysqlClient = Resolve-LocalMysqlTool mysql.exe }
+if (-not $MysqlServer) { $MysqlServer = Resolve-LocalMysqlTool mysqld.exe }
 $maintenanceLease = Enter-LocalMaintenanceLock -ProjectRoot $projectRoot
 try {
 New-Item -ItemType Directory -Force -Path $runtimeRoot,(Join-Path $runtimeRoot 'logs'),(Join-Path $runtimeRoot 'redis'),(Join-Path $runtimeRoot 'uploads') | Out-Null
 $secretPath = Join-Path $runtimeRoot 'secrets.local.json'
 if (-not (Test-Path -LiteralPath $secretPath)) {
-    $taskSecrets = @{ DbUsername='yudao_mes_dev'; DbPassword=[Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24)).ToLowerInvariant(); RedisPassword=[Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24)).ToLowerInvariant(); AdminUsername='admin'; AdminPassword='MesLocal@2026'; MysqlPort=3308; RedisPort=6381 }
+    $taskSecrets = @{ DbUsername='yudao_mes_dev'; DbPassword=[Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24)).ToLowerInvariant(); DbReadonlyUsername='yudao_mes_ro'; DbReadonlyPassword=[Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24)).ToLowerInvariant(); RedisPassword=[Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24)).ToLowerInvariant(); AdminUsername='admin'; AdminPassword='MesLocal@2026'; MysqlPort=3308; RedisPort=6381 }
     $taskSecrets | ConvertTo-Json | Set-Content -LiteralPath $secretPath -Encoding utf8NoBOM
 } else { $taskSecrets = Get-Content -LiteralPath $secretPath -Raw | ConvertFrom-Json -AsHashtable }
+# Existing installations created before read-write separation only have the write account.
+$secretsChanged = $false
+if (-not $taskSecrets.DbReadonlyUsername) {
+    $taskSecrets.DbReadonlyUsername = 'yudao_mes_ro'
+    $secretsChanged = $true
+}
+if (-not $taskSecrets.DbReadonlyPassword) {
+    $taskSecrets.DbReadonlyPassword = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24)).ToLowerInvariant()
+    $secretsChanged = $true
+}
+if ($secretsChanged) { $taskSecrets | ConvertTo-Json | Set-Content -LiteralPath $secretPath -Encoding utf8NoBOM }
 if ($ExistingMysqlSecrets) {
     if (-not (Test-Path -LiteralPath $ExistingMysqlSecrets)) { throw 'The supplied external MySQL credential file does not exist.' }
     $existingSecrets = Get-Content -LiteralPath $ExistingMysqlSecrets -Raw | ConvertFrom-Json
@@ -45,7 +58,7 @@ if ($ExistingMysqlSecrets) {
             & $MysqlServer --no-defaults --initialize-insecure "--datadir=$mysqlData" --console *> (Join-Path $runtimeRoot 'logs\mysql-init.log')
             if ($LASTEXITCODE -ne 0) { throw 'Local MySQL initialization failed; check logs/mysql-init.log.' }
         }
-        $mysqlProcess = Start-Process -FilePath $MysqlServer -ArgumentList @('--no-defaults',"--datadir=$mysqlData","--port=$($taskSecrets.MysqlPort)",'--bind-address=127.0.0.1','--mysqlx=0','--character-set-server=utf8mb4','--collation-server=utf8mb4_unicode_ci',("--log-error="+(Join-Path $runtimeRoot 'logs\mysql-error.log'))) -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $runtimeRoot 'logs\mysql.stdout.log') -RedirectStandardError (Join-Path $runtimeRoot 'logs\mysql.stderr.log')
+        $mysqlProcess = Start-Process -FilePath $MysqlServer -ArgumentList (Get-LocalMysqlServerArguments -DataDir $mysqlData -Port ([int]$taskSecrets.MysqlPort) -ServerId 1 -LogError (Join-Path $runtimeRoot 'logs\mysql-error.log')) -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $runtimeRoot 'logs\mysql.stdout.log') -RedirectStandardError (Join-Path $runtimeRoot 'logs\mysql.stderr.log')
         Set-Content -LiteralPath $mysqlPidPath -Value $mysqlProcess.Id
         $mysqlReady=$false
         for ($attempt=0; $attempt -lt 120; $attempt++) {
@@ -78,6 +91,10 @@ CREATE USER IF NOT EXISTS '$($taskSecrets.DbUsername)'@'127.0.0.1' IDENTIFIED BY
 CREATE USER IF NOT EXISTS '$($taskSecrets.DbUsername)'@'localhost' IDENTIFIED BY '$($taskSecrets.DbPassword)';
 GRANT ALL PRIVILEGES ON yudao_mes.* TO '$($taskSecrets.DbUsername)'@'127.0.0.1';
 GRANT ALL PRIVILEGES ON yudao_mes.* TO '$($taskSecrets.DbUsername)'@'localhost';
+CREATE USER IF NOT EXISTS '$($taskSecrets.DbReadonlyUsername)'@'127.0.0.1' IDENTIFIED BY '$($taskSecrets.DbReadonlyPassword)';
+CREATE USER IF NOT EXISTS '$($taskSecrets.DbReadonlyUsername)'@'localhost' IDENTIFIED BY '$($taskSecrets.DbReadonlyPassword)';
+GRANT SELECT ON yudao_mes.* TO '$($taskSecrets.DbReadonlyUsername)'@'127.0.0.1';
+GRANT SELECT ON yudao_mes.* TO '$($taskSecrets.DbReadonlyUsername)'@'localhost';
 "@ | Set-Content -LiteralPath $bootstrap -Encoding utf8NoBOM
 Invoke-AdminSql "source $($bootstrap.Replace('\','/'))" | Out-Null
 $clientOptions = Join-Path $runtimeRoot 'mysql-client.local.ini'
@@ -156,6 +173,14 @@ spring:
           url: '$jdbcUrl'
           username: '$($taskSecrets.DbUsername)'
           password: '$($taskSecrets.DbPassword)'
+        # 读写分离：默认指向本机库并使用只读账号；真实主从由 deploy/cluster/setup-mysql-replication.ps1
+        # 写入的 .runtime/cluster/application-cluster.local.yaml 覆盖为从库地址
+        slave:
+          lazy: true
+          name: yudao_mes_ro
+          url: '$jdbcUrl'
+          username: '$($taskSecrets.DbReadonlyUsername)'
+          password: '$($taskSecrets.DbReadonlyPassword)'
       druid:
         filters: stat
         initial-size: 1

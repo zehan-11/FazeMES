@@ -1,0 +1,28 @@
+# FazeMES 生产环境 Redis 安全基线示例。
+# 本项目本地脚本已通过随机密码、protected-mode 和本机绑定保护 Redis；
+# 生产环境请在此基础上按网络隔离、独立账号或 ACL 进一步收紧。
+bind 127.0.0.1 10.0.0.30
+protected-mode yes
+port 6379
+requirepass __REDIS_PASSWORD__
+masterauth __REDIS_PASSWORD__
+
+# 持久化与内存策略。缓存和登录令牌共用实例时不要使用会随意淘汰令牌的
+# allkeys-* 策略；按容量规划设置 maxmemory，并监控 OOM。
+appendonly yes
+appendfsync everysec
+# maxmemory 2gb
+# maxmemory-policy noeviction
+
+# 禁止最危险的管理命令（确有必要时再放开）。
+rename-command FLUSHALL ""
+rename-command FLUSHDB ""
+rename-command DEBUG ""
+# KEYS 在大库上会阻塞服务，可考虑一并禁用：
+# rename-command KEYS ""
+
+# 生产环境建议：
+#   * 只监听私网地址，安全组只放行应用服务器；
+#   * 使用 TLS（tls-port / tls-cert-file / tls-key-file / tls-ca-cert-file）；
+#   * 使用 Redis ACL 为不同应用分配独立账号和 key 前缀；
+#   * 不要启用 --bind 0.0.0.0 且无口令的公网暴露。

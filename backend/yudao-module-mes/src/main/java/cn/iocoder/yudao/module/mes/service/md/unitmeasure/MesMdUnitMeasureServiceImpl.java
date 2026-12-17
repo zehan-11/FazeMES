@@ -3,10 +3,12 @@ package cn.iocoder.yudao.module.mes.service.md.unitmeasure;
 import cn.hutool.core.collection.CollUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
+import cn.iocoder.yudao.framework.datasource.core.enums.DataSourceEnum;
 import cn.iocoder.yudao.module.mes.controller.admin.md.unitmeasure.vo.MesMdUnitMeasurePageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.md.unitmeasure.vo.MesMdUnitMeasureSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.unitmeasure.MesMdUnitMeasureDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.unitmeasure.MesMdUnitMeasureMapper;
+import cn.iocoder.yudao.module.mes.dal.redis.RedisKeyConstants;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import cn.iocoder.yudao.module.mes.service.pro.task.MesProTaskIssueService;
 import cn.iocoder.yudao.module.mes.service.qc.ipqc.MesQcIpqcLineService;
@@ -14,6 +16,9 @@ import cn.iocoder.yudao.module.mes.service.qc.iqc.MesQcIqcLineService;
 import cn.iocoder.yudao.module.mes.service.qc.oqc.MesQcOqcLineService;
 import cn.iocoder.yudao.module.mes.service.qc.rqc.MesQcRqcLineService;
 import cn.iocoder.yudao.module.mes.service.qc.template.MesQcTemplateIndicatorService;
+import com.baomidou.dynamic.datasource.annotation.DS;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.context.annotation.Lazy;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
@@ -62,6 +67,7 @@ public class MesMdUnitMeasureServiceImpl implements MesMdUnitMeasureService {
     private MesQcRqcLineService rqcLineService;
 
     @Override
+    @CacheEvict(cacheNames = RedisKeyConstants.MD_UNIT_MEASURE + "#30m", allEntries = true)
     public Long createUnitMeasure(MesMdUnitMeasureSaveReqVO createReqVO) {
         validatePrimaryRelation(createReqVO);
         // 校验编码唯一
@@ -74,6 +80,7 @@ public class MesMdUnitMeasureServiceImpl implements MesMdUnitMeasureService {
     }
 
     @Override
+    @CacheEvict(cacheNames = RedisKeyConstants.MD_UNIT_MEASURE + "#30m", allEntries = true)
     public void updateUnitMeasure(MesMdUnitMeasureSaveReqVO updateReqVO) {
         // 校验存在
         validateUnitMeasureExists(updateReqVO.getId());
@@ -87,6 +94,7 @@ public class MesMdUnitMeasureServiceImpl implements MesMdUnitMeasureService {
     }
 
     @Override
+    @CacheEvict(cacheNames = RedisKeyConstants.MD_UNIT_MEASURE + "#30m", allEntries = true)
     public void deleteUnitMeasure(Long id) {
         // 校验存在
         validateUnitMeasureExists(id);
@@ -164,16 +172,19 @@ public class MesMdUnitMeasureServiceImpl implements MesMdUnitMeasureService {
     }
 
     @Override
+    @Cacheable(cacheNames = RedisKeyConstants.MD_UNIT_MEASURE + "#30m", key = "#id", unless = "#result == null")
     public MesMdUnitMeasureDO getUnitMeasure(Long id) {
         return unitMeasureMapper.selectById(id);
     }
 
     @Override
+    @DS(DataSourceEnum.SLAVE)
     public PageResult<MesMdUnitMeasureDO> getUnitMeasurePage(MesMdUnitMeasurePageReqVO pageReqVO) {
         return unitMeasureMapper.selectPage(pageReqVO);
     }
 
     @Override
+    @DS(DataSourceEnum.SLAVE)
     public List<MesMdUnitMeasureDO> getUnitMeasureListByStatus(Integer status) {
         return unitMeasureMapper.selectListByStatus(status);
     }

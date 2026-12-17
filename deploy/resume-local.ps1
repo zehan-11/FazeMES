@@ -76,10 +76,27 @@ try {
     if (-not $lockHeld) { throw 'FazeMES is already starting in another window. Wait for that window to finish.' }
     if ($Build) { $null = Resolve-LocalTool -Name mvn.cmd }
     elseif (-not (Test-LocalBackendJar -JarPath $jarPath)) { throw 'Runnable backend JAR missing. Run start-local.ps1 -Build first.' }
-    Start-Managed 'mysql' 3308 $mysqlExe @('--no-defaults',"--datadir=$mysqlData",'--port=3308','--bind-address=127.0.0.1','--mysqlx=0','--character-set-server=utf8mb4','--collation-server=utf8mb4_unicode_ci',("--log-error="+(Join-Path $logRoot 'mysql-error.log'))) $runtimeRoot
+    Start-Managed 'mysql' 3308 $mysqlExe (Get-LocalMysqlServerArguments -DataDir $mysqlData -Port 3308 -ServerId 1 -LogError (Join-Path $logRoot 'mysql-error.log')) $runtimeRoot
     Wait-Port 'mysql' 3308
     $dbProbe = & $mysqlClient ("--defaults-extra-file="+(Join-Path $runtimeRoot 'mysql-client.local.ini')) --batch --skip-column-names --execute 'SELECT 1;' 2>&1
     if ($LASTEXITCODE -ne 0 -or ($dbProbe -join '').Trim() -ne '1') { throw 'Existing database could not be read; check the local MySQL configuration.' }
+    # Start the managed replica when read/write separation has been configured. Both
+    # servers use GTID so replication resumes from the persisted position after a restart.
+    $slaveConfig = Get-LocalClusterSlaveConfig -RuntimeRoot $runtimeRoot
+    if ($slaveConfig) {
+        $slaveData = $slaveConfig.DataDir
+        if (-not (Test-Path -LiteralPath (Join-Path $slaveData 'auto.cnf'))) { throw 'Managed replica data directory is incomplete; rerun deploy/cluster/setup-mysql-replication.ps1.' }
+        Start-Managed 'mysql-slave' ([int]$slaveConfig.Port) $mysqlExe (Get-LocalMysqlServerArguments -DataDir $slaveData -Port ([int]$slaveConfig.Port) -ServerId 2 -Replica -LogError (Join-Path $logRoot 'mysql-slave-error.log')) $runtimeRoot
+        Wait-Port 'mysql-slave' ([int]$slaveConfig.Port)
+        $slaveAdminOptions = Join-Path $runtimeRoot 'cluster\mysql-slave-admin.local.ini'
+        if (-not (Test-Path -LiteralPath $slaveAdminOptions)) { throw 'Managed replica admin credentials are missing; rerun deploy/cluster/setup-mysql-replication.ps1.' }
+        $slaveProbe = & $mysqlClient ("--defaults-extra-file=$slaveAdminOptions") --batch --skip-column-names --execute 'SELECT @@server_id, @@read_only;' 2>&1
+        if ($LASTEXITCODE -ne 0 -or ($slaveProbe -join ' ').Trim() -notmatch '^2\s+1$') { throw 'Managed replica is not ready or read-only mode is off; check .runtime/logs/mysql-slave-error.log.' }
+        # super_read_only is a runtime variable and is not retained across restarts; re-enable it
+        # after every start so administrative accounts cannot accidentally write to the replica.
+        $superReadOnly = & $mysqlClient ("--defaults-extra-file=$slaveAdminOptions") --batch --skip-column-names --execute 'SET GLOBAL super_read_only=ON;' 2>&1
+        if ($LASTEXITCODE -ne 0) { throw "Could not enable super_read_only on the managed replica: $($superReadOnly -join ' ')" }
+    }
     Start-Managed 'redis' 6381 $redisExe @((Join-Path $runtimeRoot 'redis.local.conf')) $runtimeRoot
     Wait-Port 'redis' 6381
     if ($DependenciesOnly) {

@@ -19,8 +19,14 @@ function Resolve-LocalTool {
 function Resolve-LocalMysqlTool {
     param([Parameter(Mandatory)][string]$Name)
     if ($env:MYSQL_HOME) { return Resolve-LocalTool -Name $Name -HomeVariable MYSQL_HOME -HomeRelativePath "bin\$Name" }
-    $legacy = "D:\MySQL\MySQL Server 8.0\bin\$Name"
-    if ([IO.File]::Exists($legacy)) { return $legacy }
+    # Existing developer machines use D:\MySQL; the documented installation path is
+    # under Program Files. Respect both before falling back to PATH.
+    foreach ($candidate in @(
+        "D:\MySQL\MySQL Server 8.0\bin\$Name",
+        "C:\Program Files\MySQL\MySQL Server 8.0\bin\$Name"
+    )) {
+        if ([IO.File]::Exists($candidate)) { return $candidate }
+    }
     return Resolve-LocalTool -Name $Name
 }
 
@@ -209,4 +215,49 @@ function Get-LocalPortOwner([int]$Port) {
         if (-not $rows.Count) { throw "Cannot identify the owner of active port $Port." }
         return $rows
     } finally { $probe.Dispose() }
+}
+
+# Shared MySQL server flags. Replication requires the binary log, GTID and a stable
+# server-id on both nodes; keeping these flags in one place prevents a later restart
+# from silently disabling replication.
+function Get-LocalMysqlServerArguments {
+    param(
+        [Parameter(Mandatory)][string]$DataDir,
+        [Parameter(Mandatory)][int]$Port,
+        [Parameter(Mandatory)][int]$ServerId,
+        [switch]$Replica,
+        [string]$LogError
+    )
+    $mysqlArgs = @(
+        '--no-defaults', "--datadir=$DataDir", "--port=$Port", '--bind-address=127.0.0.1',
+        '--mysqlx=0', '--character-set-server=utf8mb4', '--collation-server=utf8mb4_unicode_ci',
+        "--server-id=$ServerId", '--log-bin=mysql-bin', '--binlog-format=ROW',
+        '--binlog-row-image=FULL', '--gtid-mode=ON', '--enforce-gtid-consistency=ON',
+        '--binlog-expire-logs-seconds=604800'
+    )
+    if ($Replica) {
+        $mysqlArgs += @('--relay-log=relay-bin', '--log-replica-updates=ON', '--read-only=ON')
+    }
+    if ($LogError) { $mysqlArgs += "--log-error=$LogError" }
+    return $mysqlArgs
+}
+
+# Spring config locations: the generated local config first, then the optional
+# cluster overlay (slave datasource and replica routing diagnostics). Later
+# locations take precedence.
+function Get-LocalBackendConfigArgument {
+    param([Parameter(Mandatory)][string]$RuntimeRoot)
+    $paths = [Collections.Generic.List[string]]::new()
+    $paths.Add((Join-Path $RuntimeRoot 'application-meslocal.yaml'))
+    $clusterConfig = Join-Path $RuntimeRoot 'cluster\application-cluster.local.yaml'
+    if (Test-Path -LiteralPath $clusterConfig -PathType Leaf) { $paths.Add($clusterConfig) }
+    return '--spring.config.additional-location=' + (($paths | ForEach-Object { 'file:' + $_.Replace('\', '/') }) -join ',')
+}
+
+# Returns the managed replica description written by setup-mysql-replication.ps1.
+function Get-LocalClusterSlaveConfig {
+    param([Parameter(Mandatory)][string]$RuntimeRoot)
+    $path = Join-Path $RuntimeRoot 'cluster\slave.local.json'
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
+    return Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
 }

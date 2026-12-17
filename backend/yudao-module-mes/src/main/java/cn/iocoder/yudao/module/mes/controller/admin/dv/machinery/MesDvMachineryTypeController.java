@@ -74,6 +74,7 @@ public class MesDvMachineryTypeController {
 
     @GetMapping("/simple-list")
     @Operation(summary = "获得设备类型精简列表", description = "只包含被开启的类型，主要用于前端的下拉选项")
+    @PreAuthorize("@ss.hasPermission('mes:dv-machinery-type:query')")
     public CommonResult<List<MesDvMachineryTypeRespVO>> getMachineryTypeSimpleList() {
         List<MesDvMachineryTypeDO> list = machineryTypeService.getMachineryTypeList(
                 new MesDvMachineryTypeListReqVO().setStatus(CommonStatusEnum.ENABLE.getStatus()));

@@ -132,6 +132,7 @@ public class MesMdItemController {
 
     @GetMapping("/get-import-template")
     @Operation(summary = "获得物料导入模板")
+    @PreAuthorize("@ss.hasPermission('mes:md-item:import')")
     public void importTemplate(HttpServletResponse response) throws IOException {
         // 手动创建导出 demo
         List<MesMdItemImportExcelVO> list = Collections.singletonList(

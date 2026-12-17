@@ -15,4 +15,17 @@ public interface RedisKeyConstants {
      */
     String AUTO_CODE = "mes:md:auto_code:";
 
+    /**
+     * 计量单位缓存的 Cache 名称
+     *
+     * 缓存名会在多租户环境下自动追加 :{tenantId}，并带 30 分钟过期时间
+     * 使用 cacheNames = MD_UNIT_MEASURE + "#30m"
+     */
+    String MD_UNIT_MEASURE = "mes:md:unit_measure";
+
+    /**
+     * 物料分类缓存的 Cache 名称
+     */
+    String MD_ITEM_TYPE = "mes:md:item_type";
+
 }

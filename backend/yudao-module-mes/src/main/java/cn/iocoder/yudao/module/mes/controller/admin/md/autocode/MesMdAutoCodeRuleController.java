@@ -81,6 +81,7 @@ public class MesMdAutoCodeRuleController {
 
     @GetMapping("/simple-list")
     @Operation(summary = "获得编码规则精简列表", description = "只包含被开启的编码规则，主要用于前端的下拉选项")
+    @PreAuthorize("@ss.hasPermission('mes:auto-code-rule:query')")
     public CommonResult<List<MesMdAutoCodeRuleRespVO>> getAutoCodeRuleSimpleList() {
         List<MesMdAutoCodeRuleDO> list = ruleService.getAutoCodeRuleListByStatus(CommonStatusEnum.ENABLE.getStatus());
         return success(convertList(list, rule -> new MesMdAutoCodeRuleRespVO()

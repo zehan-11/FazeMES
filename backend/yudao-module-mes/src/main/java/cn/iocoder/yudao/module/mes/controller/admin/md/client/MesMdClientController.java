@@ -99,6 +99,7 @@ public class MesMdClientController {
 
     @GetMapping("/get-import-template")
     @Operation(summary = "获得客户导入模板")
+    @PreAuthorize("@ss.hasPermission('mes:md-client:import')")
     public void importTemplate(HttpServletResponse response) throws IOException {
         // 手动创建导出 demo
         List<MesMdClientImportExcelVO> list = Collections.singletonList(

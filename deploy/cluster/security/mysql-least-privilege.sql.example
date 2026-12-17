@@ -1,0 +1,26 @@
+-- FazeMES 生产环境数据库账号最小权限示例。
+-- 在主库以 root 执行；把 __...__ 占位符替换为随机强口令和实际内网地址。
+-- 不要在仓库、截图或聊天记录中保存真实口令。
+--
+-- 账号设计：
+--   fazemes_rw   : 应用运行账号，仅拥有 yudao_mes 库内 DML/DDL，无全局管理权限
+--   fazemes_ro   : 从库读取账号，仅 SELECT
+--   fazemes_repl : 主从复制账号，仅 REPLICATION SLAVE/CLIENT，限定为从库 IP
+--
+-- 更严格的生产环境可拆分为：
+--   * migration 账号：仅上线/迁移窗口使用，拥有 DDL；
+--   * runtime 账号：只拥有 SELECT/INSERT/UPDATE/DELETE；
+--   本项目本地开发环境为简化启动仍使用单账号，生产部署应按团队制度落地拆分。
+
+CREATE USER IF NOT EXISTS 'fazemes_rw'@'10.0.0.21' IDENTIFIED BY '__RW_PASSWORD__';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES, TRIGGER,
+      CREATE TEMPORARY TABLES, CREATE VIEW, SHOW VIEW
+  ON `yudao_mes`.* TO 'fazemes_rw'@'10.0.0.21';
+
+CREATE USER IF NOT EXISTS 'fazemes_ro'@'10.0.0.22' IDENTIFIED BY '__RO_PASSWORD__';
+GRANT SELECT ON `yudao_mes`.* TO 'fazemes_ro'@'10.0.0.22';
+
+CREATE USER IF NOT EXISTS 'fazemes_repl'@'10.0.0.22' IDENTIFIED BY '__REPL_PASSWORD__';
+GRANT REPLICATION SLAVE, REPLICATION CLIENT ON *.* TO 'fazemes_repl'@'10.0.0.22';
+
+FLUSH PRIVILEGES;

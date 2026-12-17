@@ -74,6 +74,7 @@ public class MesMdItemTypeController {
 
     @GetMapping("/simple-list")
     @Operation(summary = "获得物料产品分类精简列表", description = "只包含被开启的分类，主要用于前端的下拉选项")
+    @PreAuthorize("@ss.hasPermission('mes:md-item-type:query')")
     public CommonResult<List<MesMdItemTypeRespVO>> getItemTypeSimpleList() {
         List<MesMdItemTypeDO> list = itemTypeService.getItemTypeList(
                 new MesMdItemTypeListReqVO().setStatus(CommonStatusEnum.ENABLE.getStatus()));

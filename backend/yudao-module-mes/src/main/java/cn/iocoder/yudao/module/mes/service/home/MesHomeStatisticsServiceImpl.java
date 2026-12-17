@@ -1,12 +1,14 @@
 package cn.iocoder.yudao.module.mes.service.home;
 
 import cn.iocoder.yudao.framework.common.util.date.LocalDateTimeUtils;
+import cn.iocoder.yudao.framework.datasource.core.enums.DataSourceEnum;
 import cn.iocoder.yudao.module.mes.controller.admin.home.vo.MesHomeProductionTrendRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.home.vo.MesHomeSummaryRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.home.vo.MesHomeWorkOrderStatusRespVO;
 import cn.iocoder.yudao.module.mes.dal.mysql.home.MesHomeStatisticsMapper;
 import cn.iocoder.yudao.module.mes.enums.dv.MesDvMachineryStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
+import com.baomidou.dynamic.datasource.annotation.DS;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 
@@ -28,6 +30,7 @@ public class MesHomeStatisticsServiceImpl implements MesHomeStatisticsService {
     private MesHomeStatisticsMapper homeStatisticsMapper;
 
     @Override
+    @DS(DataSourceEnum.SLAVE)
     public MesHomeSummaryRespVO getHomeSummary() {
         MesHomeSummaryRespVO summary = new MesHomeSummaryRespVO();
 
@@ -94,6 +97,7 @@ public class MesHomeStatisticsServiceImpl implements MesHomeStatisticsService {
     }
 
     @Override
+    @DS(DataSourceEnum.SLAVE)
     public List<MesHomeWorkOrderStatusRespVO> getWorkOrderStatusDistribution() {
         List<Map<String, Object>> stats = homeStatisticsMapper.selectWorkOrderCountGroupByStatus();
         List<MesHomeWorkOrderStatusRespVO> result = new ArrayList<>();
@@ -111,6 +115,7 @@ public class MesHomeStatisticsServiceImpl implements MesHomeStatisticsService {
     }
 
     @Override
+    @DS(DataSourceEnum.SLAVE)
     public List<MesHomeProductionTrendRespVO> getProductionTrend(Integer days) {
         LocalDate endDate = LocalDate.now().plusDays(1);
         LocalDate startDate = endDate.minusDays(days);

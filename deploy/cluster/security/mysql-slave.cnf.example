@@ -1,0 +1,37 @@
+# FazeMES 生产环境 MySQL 只读从库基线示例。
+# 从库应使用独立的 server-id，并只允许应用通过只读账号读取业务库。
+[mysqld]
+bind-address                     = 10.0.0.12
+port                             = 3306
+character-set-server             = utf8mb4
+collation-server                 = utf8mb4_unicode_ci
+server-id                        = 2
+
+log-bin                          = mysql-bin
+binlog-format                    = ROW
+binlog-row-image                 = FULL
+log-replica-updates              = ON
+relay-log                        = relay-bin
+relay-log-recovery               = ON
+gtid-mode                        = ON
+enforce-gtid-consistency         = ON
+binlog-expire-logs-seconds       = 604800
+sync-binlog                      = 1
+innodb-flush-log-at-trx-commit   = 1
+
+# 从库禁止普通写入；super-read-only 还会阻止 SUPER/SYSTEM_VARIABLES_ADMIN 写入。
+# 首次导入快照或建只读账号时由管理员临时关闭 super-read-only，完成后再打开。
+read-only                        = ON
+super-read-only                  = ON
+
+local-infile                     = OFF
+secure-file-priv                 = /var/lib/mysql-files
+
+slow-query-log                   = ON
+long-query-time                  = 1
+log-error                        = /var/log/mysql/error.log
+
+# require_secure_transport = ON
+# ssl-ca   = /etc/mysql/certs/ca.pem
+# ssl-cert = /etc/mysql/certs/server-cert.pem
+# ssl-key  = /etc/mysql/certs/server-key.pem

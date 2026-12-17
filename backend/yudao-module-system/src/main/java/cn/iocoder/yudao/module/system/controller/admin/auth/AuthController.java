@@ -6,6 +6,8 @@ import cn.iocoder.yudao.framework.apilog.core.annotation.ApiAccessLog;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.enums.UserTypeEnum;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.framework.ratelimiter.core.annotation.RateLimiter;
+import cn.iocoder.yudao.framework.ratelimiter.core.keyresolver.impl.ExpressionRateLimiterKeyResolver;
 import cn.iocoder.yudao.framework.datapermission.core.annotation.DataPermission;
 import cn.iocoder.yudao.framework.security.config.SecurityProperties;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
@@ -67,6 +69,8 @@ public class AuthController {
     @PostMapping("/login")
     @PermitAll
     @Operation(summary = "使用账号密码登录")
+    @RateLimiter(time = 60, count = 20, keyResolver = ExpressionRateLimiterKeyResolver.class,
+            keyArg = "'login:' + #reqVO.username.toLowerCase()", message = "登录请求过于频繁，请稍后再试")
     @ApiAccessLog(sanitizeKeys = {"socialCode", "socialState", "captchaVerification"})
     public CommonResult<AuthLoginRespVO> login(@RequestBody @Valid AuthLoginReqVO reqVO) {
         return success(authService.login(reqVO));
@@ -140,6 +144,8 @@ public class AuthController {
     @PostMapping("/send-sms-code")
     @PermitAll
     @Operation(summary = "发送手机验证码")
+    @RateLimiter(time = 60, count = 5, keyResolver = ExpressionRateLimiterKeyResolver.class,
+            keyArg = "'sms:' + #reqVO.mobile", message = "验证码发送过于频繁，请稍后再试")
     public CommonResult<Boolean> sendLoginSmsCode(@RequestBody @Valid AuthSmsSendReqVO reqVO) {
         authService.sendSmsCode(reqVO);
         return success(true);

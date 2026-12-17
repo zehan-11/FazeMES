@@ -1,0 +1,101 @@
+# 生产安全加固配置（overlay）。
+# 使用方式：--spring.profiles.active=prod（并在外部配置文件/环境变量中提供全部连接信息），
+# 或把本文件作为覆盖层与现有基础 profile 组合后激活 prod。
+# 生产环境必须通过环境变量提供数据库主从、Redis、RabbitMQ 连接信息与
+# MYBATIS_ENCRYPTOR_PASSWORD；禁止使用仓库内置的开发默认口令。
+# 本文件不适用于本机 meslocal/普通启动流程：本地演示继续使用 meslocal profile。
+server:
+  error:
+    include-message: never
+    include-stacktrace: never
+    include-binding-errors: never
+    include-exception: false
+  forward-headers-strategy: framework
+
+spring:
+  datasource:
+    dynamic:
+      primary: master
+      # 生产环境严格匹配数据源，避免拼错/缺失的从库路由静默落到主库
+      strict: true
+      datasource:
+        # 主库：写账号
+        master:
+          url: ${MES_DB_MASTER_URL}
+          username: ${MES_DB_MASTER_USERNAME}
+          password: ${MES_DB_MASTER_PASSWORD}
+        # 从库：只读账号（应用通过 @DS(SLAVE) 选择性路由读请求）
+        slave:
+          lazy: true
+          url: ${MES_DB_SLAVE_URL}
+          username: ${MES_DB_SLAVE_USERNAME}
+          password: ${MES_DB_SLAVE_PASSWORD}
+    druid:
+      web-stat-filter:
+        enabled: false
+      stat-view-servlet:
+        enabled: false
+  data:
+    redis:
+      host: ${MES_REDIS_HOST}
+      port: ${MES_REDIS_PORT:6379}
+      password: ${MES_REDIS_PASSWORD}
+      database: ${MES_REDIS_DATABASE:0}
+  rabbitmq:
+    host: ${RABBITMQ_HOST}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME}
+    password: ${RABBITMQ_PASSWORD}
+  servlet:
+    multipart:
+      # 与 Nginx 网关的 client_max_body_size 保持一致；业务单文件仍受 16MB 配置约束
+      max-file-size: 16MB
+      max-request-size: 32MB
+  boot:
+    admin:
+      client:
+        enabled: ${SPRING_BOOT_ADMIN_CLIENT_ENABLED:false}
+
+# 生产环境隐藏接口文档，避免暴露内部接口与模型信息
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+knife4j:
+  enable: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+
+yudao:
+  web:
+    # 仅允许可信前端域名跨域；多个来源时在列表中增加条目。同源部署不参与 CORS。
+    cors-allowed-origin-patterns:
+      - ${MES_WEB_ALLOWED_ORIGIN:https://mes.example.com}
+  security:
+    mock-enable: false
+    # 提高新密码哈希的成本；已有 BCrypt 哈希仍可正常校验
+    password-encoder-length: 10
+  captcha:
+    enable: true
+    req-frequency-limit-enable: true
+  access-log:
+    enable: true
+  demo: false
+
+# 生产环境必须显式提供；未设置时应用启动失败，避免沿用开发默认密钥
+mybatis-plus:
+  encryptor:
+    password: ${MYBATIS_ENCRYPTOR_PASSWORD}
+
+logging:
+  level:
+    root: INFO
+    com.baomidou.dynamic.datasource: INFO

@@ -1,0 +1,32 @@
+# FazeMES 生产环境 HTTPS 入口示例（与 nginx.conf.template 合并后使用）。
+# 替换证书路径和域名；本示例额外添加 HSTS，仅在确认全站 HTTPS 后启用。
+# 合并方式：保留模板中的 http {} 公共部分和 upstream，把下面的 server 块替代
+# 原 HTTP server，或新增一个 443 server 并把 80 端口服务器改为 301 跳转。
+
+server {
+    listen 80;
+    server_name mes.example.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name mes.example.com;
+
+    ssl_certificate     /etc/nginx/certs/mes.example.com.fullchain.pem;
+    ssl_certificate_key /etc/nginx/certs/mes.example.com.key;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers off;
+    ssl_session_cache   shared:SSL:10m;
+    ssl_session_timeout 1d;
+    ssl_session_tickets off;
+
+    # 把模板中的 root、安全响应头、location /、/admin-api/、/app-api/、
+    # /infra/ws 以及两个认证限流 location 原样复制到这里，然后额外添加 HSTS。
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+
+    # 若前端资源无需跨源，可评估启用 CSP（先用 Content-Security-Policy-Report-Only
+    # 观察，确认不影响验证码、人脸采集、标签打印和文件预览后再强制）：
+    # add_header Content-Security-Policy-Report-Only "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' wss:;" always;
+}

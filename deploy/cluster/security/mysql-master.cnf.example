@@ -1,0 +1,36 @@
+# FazeMES 生产环境 MySQL 主库安全与可靠性基线示例。
+# 仅作部署参考：请按实际系统、路径、IP 和硬件调整；不要直接覆盖发行版自带 my.cnf。
+[mysqld]
+bind-address                     = 10.0.0.11
+port                             = 3306
+character-set-server             = utf8mb4
+collation-server                 = utf8mb4_unicode_ci
+server-id                        = 1
+
+# 复制能力：GTID + ROW 格式，从库使用 SOURCE_AUTO_POSITION=1
+log-bin                          = mysql-bin
+binlog-format                    = ROW
+binlog-row-image                 = FULL
+gtid-mode                        = ON
+enforce-gtid-consistency         = ON
+binlog-expire-logs-seconds       = 604800
+sync-binlog                      = 1
+innodb-flush-log-at-trx-commit   = 1
+
+# 降低 SQL 注入、文件读写和远程 LOAD DATA 的攻击面
+local-infile                     = OFF
+secure-file-priv                 = /var/lib/mysql-files
+
+# 只保留慢查询日志，避免把全部业务 SQL 写入日志
+slow-query-log                   = ON
+long-query-time                  = 1
+log-error                        = /var/log/mysql/error.log
+
+# 生产环境建议启用 TLS，并只允许私网地址连接：
+# require_secure_transport = ON
+# ssl-ca   = /etc/mysql/certs/ca.pem
+# ssl-cert = /etc/mysql/certs/server-cert.pem
+# ssl-key  = /etc/mysql/certs/server-key.pem
+
+# 按业务连接池总量规划，避免默认值过小或过大
+# max-connections = 500

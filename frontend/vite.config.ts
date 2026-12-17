@@ -25,6 +25,8 @@ export default ({command, mode}: ConfigEnv): UserConfig => {
     return {
         base: env.VITE_BASE_PATH,
         root: root,
+        // 集群前端使用独立缓存目录，避免与主前端的 .vite 缓存并发写入
+        ...(mode === 'cluster' ? { cacheDir: 'node_modules/.vite-cluster' } : {}),
         // 服务端渲染
         server: {
             port: Number(env.VITE_PORT), // 端口号

@@ -159,6 +159,30 @@ pwsh -NoProfile -File deploy/operational-backup.ps1 -Action TaskPlan  # 只输�
 
 `20261025_file_tenant_access.sql` 根据可验证的创建用户回填历史文件租户，不猜配来源不明的附件。迁移后 `tenant_id IS NULL` 的文件默认不能读取，管理员使用 `SELECT id,creator,path FROM infra_file WHERE tenant_id IS NULL;` 定位，并核对真实业务引用后逐条确认归属，不应把全部历史附件直接归入某个默认租户。新上传文件使用 `tenant/{id}/` 独立路径，避免跨租户同名覆盖。
 
+## 数据库读写分离、缓存与负载均衡（课程加固）
+
+本地开发默认仍是单实例。新增了一套可选的本地集群脚本，对应课程中的缓存、MySQL 读写分离、Nginx 负载均衡和安全管理要求，详细步骤、算法切换、验证命令与安全基线见[数据库优化与安全管理](deploy/cluster/README.md)。
+
+- **读写分离**：`deploy/cluster/setup-mysql-replication.ps1` 以 GTID + ROW 启动主库（3308）并创建只读从库（3309），自动克隆 `yudao_mes` 和复制账号。工单、任务、报工、物料、计量单位、物料分类的分页/聚合查询通过 `@DS(SLAVE)` 读从库；写入和单条强一致读取保持主库。
+- **缓存**：计量单位、物料分类按主键缓存到 Redis 30 分钟，写操作主动失效；缓存键自动带租户信息。
+- **负载均衡**：48080 与 48180 两个 Spring Boot 实例（内嵌 Tomcat）由 Nginx 8088 分发，支持轮询、最少连接、IP 哈希；集群前端入口为 <http://127.0.0.1:5188>。Nginx for Windows 需单独准备，脚本通过 `-NginxExe` 指定。
+- **安全管理**：补齐 16 个 MES 接口权限；登录按用户名、短信按手机号在 Redis 中限流；模拟登录默认关闭、Druid 未鉴权监控页关闭；新增 `application-prod.yaml` 生产安全覆盖；数据库/Redis 最小权限与安全配置示例见 `deploy/cluster/security/`。
+- **索引优化**：`database/migrations/20261217_read_write_security_indexes.sql` 为工单、任务、报工高频列表查询增加租户复合索引。
+
+```powershell
+# 1. 应用新代码：已有安装先重建；全新安装用 deploy/start-local.ps1 -Build
+pwsh -NoProfile -File .\deploy\resume-local.ps1 -Build
+# 2. 配置/重新克隆主从（会先停止应用；完成后从库会在普通启动时自动拉起）
+pwsh -NoProfile -File .\deploy\cluster\setup-mysql-replication.ps1
+# 3. 启动主栈，再启动负载均衡集群（按需替换 nginx.exe 路径）
+.\普通启动.cmd
+pwsh -NoProfile -File .\deploy\cluster\start-load-balancer.ps1 -Algorithm least-conn -NginxExe 'C:\nginx\nginx.exe'
+# 4. 验收复制、只读账号、路由日志、Nginx 分发和安全响应头
+pwsh -NoProfile -File .\deploy\cluster\verify-cluster.ps1
+```
+
+`重置业务数据并保留配置.cmd` 会破坏原复制位置，重置后需执行 `setup-mysql-replication.ps1 -ReinitializeReplica`。只停止集群附加进程使用 `deploy/cluster/stop-load-balancer.ps1`，全部停止仍使用 `deploy/stop-local.ps1`。
+
 ## 目录结构
 
 ```text

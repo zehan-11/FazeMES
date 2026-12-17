@@ -81,6 +81,7 @@ public class MesMdUnitMeasureController {
 
     @GetMapping("/simple-list")
     @Operation(summary = "获得计量单位精简列表", description = "只包含被开启的单位，主要用于前端的下拉选项")
+    @PreAuthorize("@ss.hasPermission('mes:md-unit-measure:query')")
     public CommonResult<List<MesMdUnitMeasureRespVO>> getUnitMeasureSimpleList() {
         List<MesMdUnitMeasureDO> list = unitMeasureService.getUnitMeasureListByStatus(CommonStatusEnum.ENABLE.getStatus());
         return success(convertList(list, unit -> new MesMdUnitMeasureRespVO()

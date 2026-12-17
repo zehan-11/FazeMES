@@ -79,6 +79,7 @@ public class MesTmToolTypeController {
 
     @GetMapping("/simple-list")
     @Operation(summary = "获得工具类型精简列表", description = "主要用于前端的下拉选项")
+    @PreAuthorize("@ss.hasPermission('mes:tm-tool-type:query')")
     public CommonResult<List<MesTmToolTypeRespVO>> getToolTypeSimpleList() {
         List<MesTmToolTypeDO> list = toolTypeService.getToolTypeList();
         return success(BeanUtils.toBean(list, MesTmToolTypeRespVO.class));

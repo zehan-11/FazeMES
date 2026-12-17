@@ -97,6 +97,7 @@ public class MesMdVendorController {
 
     @GetMapping("/get-import-template")
     @Operation(summary = "获得供应商导入模板")
+    @PreAuthorize("@ss.hasPermission('mes:md-vendor:import')")
     public void importTemplate(HttpServletResponse response) throws IOException {
         // 手动创建导出 demo
         List<MesMdVendorImportExcelVO> list = Collections.singletonList(

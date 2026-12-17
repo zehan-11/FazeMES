@@ -3,11 +3,16 @@ package cn.iocoder.yudao.module.mes.service.md.item;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ObjUtil;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
+import cn.iocoder.yudao.framework.datasource.core.enums.DataSourceEnum;
 import cn.iocoder.yudao.module.mes.controller.admin.md.item.vo.type.MesMdItemTypeListReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.md.item.vo.type.MesMdItemTypeSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemTypeDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemTypeMapper;
+import cn.iocoder.yudao.module.mes.dal.redis.RedisKeyConstants;
+import com.baomidou.dynamic.datasource.annotation.DS;
 import jakarta.annotation.Resource;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.validation.annotation.Validated;
@@ -34,6 +39,7 @@ public class MesMdItemTypeServiceImpl implements MesMdItemTypeService {
     private MesMdItemService itemService;
 
     @Override
+    @CacheEvict(cacheNames = RedisKeyConstants.MD_ITEM_TYPE + "#30m", allEntries = true)
     public Long createItemType(MesMdItemTypeSaveReqVO createReqVO) {
         // 校验数据
         validateItemTypeSaveData(createReqVO);
@@ -45,6 +51,7 @@ public class MesMdItemTypeServiceImpl implements MesMdItemTypeService {
     }
 
     @Override
+    @CacheEvict(cacheNames = RedisKeyConstants.MD_ITEM_TYPE + "#30m", allEntries = true)
     public void updateItemType(MesMdItemTypeSaveReqVO updateReqVO) {
         // 校验存在
         validateItemTypeExists(updateReqVO.getId());
@@ -66,6 +73,7 @@ public class MesMdItemTypeServiceImpl implements MesMdItemTypeService {
     }
 
     @Override
+    @CacheEvict(cacheNames = RedisKeyConstants.MD_ITEM_TYPE + "#30m", allEntries = true)
     public void deleteItemType(Long id) {
         // 1.1 校验存在
         validateItemTypeExists(id);
@@ -143,11 +151,13 @@ public class MesMdItemTypeServiceImpl implements MesMdItemTypeService {
     }
 
     @Override
+    @Cacheable(cacheNames = RedisKeyConstants.MD_ITEM_TYPE + "#30m", key = "#id", unless = "#result == null")
     public MesMdItemTypeDO getItemType(Long id) {
         return itemTypeMapper.selectById(id);
     }
 
     @Override
+    @DS(DataSourceEnum.SLAVE)
     public List<MesMdItemTypeDO> getItemTypeList(MesMdItemTypeListReqVO listReqVO) {
         return itemTypeMapper.selectList(listReqVO);
     }

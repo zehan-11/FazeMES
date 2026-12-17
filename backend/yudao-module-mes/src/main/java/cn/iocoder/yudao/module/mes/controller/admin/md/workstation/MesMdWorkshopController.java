@@ -94,6 +94,7 @@ public class MesMdWorkshopController {
 
     @GetMapping("/simple-list")
     @Operation(summary = "获得车间精简列表", description = "只包含被开启的车间，主要用于前端的下拉选项")
+    @PreAuthorize("@ss.hasPermission('mes:md-workshop:query')")
     public CommonResult<List<MesMdWorkshopRespVO>> getWorkshopSimpleList() {
         List<MesMdWorkshopDO> list = workshopService.getWorkshopListByStatus(CommonStatusEnum.ENABLE.getStatus());
         if (CollUtil.isEmpty(list)) {
