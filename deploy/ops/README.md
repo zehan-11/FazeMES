@@ -1,4 +1,21 @@
-# FazeMES 智能运维中心 · 第七阶段
+# FazeMES 智能运维中心 · 第八阶段
+
+**现场演示**　[打开独立运维中心](http://127.0.0.1:5186/infra/ops) · [答辩点击顺序和讲稿](delivery/11-defense.md) · [Redis 故障回放](delivery/07-incident.md) · [四份可直接回读的报告](delivery/08-json.md)
+
+| 交付内容 | 入口 |
+|---|---|
+| 设计和启动 | [01 模块设计](delivery/01-design.md) · [02 部署启动](delivery/02-start.md) · [03 数据库初始化](delivery/03-database.md) · [04 接口文档](delivery/04-api.md) |
+| 验收和证据 | [05 功能测试](delivery/05-tests.md) · [06 性能优化](delivery/06-performance.md) · [07 故障演练](delivery/07-incident.md) · [08 JSON 报告](delivery/08-json.md) |
+| 交接与答辩 | [09 Java 组件](delivery/09-components.md) · [10 组员交接](delivery/10-handoff.md) · [11 答辩步骤](delivery/11-defense.md) |
+
+在仓库根目录执行以下命令。第一行离线核对已提交的记录和原始性能样本。第二行使用项目已有的 Node 和前端 markdown-it 生成一个新目录及同名 ZIP。解压后打开 `index.html` 即可离线浏览，目录中保留可编辑的 Markdown、初始化 SQL、JMeter 计划、分组原始数据和报告附件。打包程序只取指定文件，不读取运行目录中的配置和账号。
+
+```powershell
+python -B -X utf8 .\deploy\ops\deliver.py
+python -B -X utf8 .\deploy\ops\deliver.py --build (Join-Path '.runtime\ops' ('FazeMES-运维交付-' + (Get-Date -Format yyyyMMdd-HHmmss)))
+```
+
+第八阶段测试仅在独立环境完成。与 A、B、C 联调时先核对[待接入目标和数据约定](delivery/10-handoff.md)。下文保留各阶段的运行及复验方法。
 
 用 `opsadmin` 打开[智能运维中心](http://127.0.0.1:5186/infra/ops)。运行概览可查看已接入服务、未恢复告警、近 15 分钟慢接口和 P95 趋势。进入「运维报告」可以生成监控快照、性能分析和故障诊断报告，导出 JSON 并重新读取。详见[第七阶段演示、接口和验收记录](reports.md)。
 

@@ -1,0 +1,64 @@
+{
+  "instance": "ops-local-01",
+  "startedAt": 1797471742859,
+  "endedAt": 1797471767416,
+  "route": "/admin-api/mes/dashboard/production",
+  "clients": 40,
+  "requests": 1120,
+  "errors": 0,
+  "clientMeanMs": 872.43,
+  "clientP95Ms": 1031.19,
+  "clientMaxMs": 1213.13,
+  "initialCpu": 19.76,
+  "cpuSamples": [
+    {
+      "at": 1797471747700,
+      "cpu": 21.32
+    },
+    {
+      "at": 1797471752857,
+      "cpu": 26.01
+    },
+    {
+      "at": 1797471758115,
+      "cpu": 25.3
+    },
+    {
+      "at": 1797471763329,
+      "cpu": 25.81
+    }
+  ],
+  "initialPool": {
+    "active": 0,
+    "waiting": 0,
+    "waitCount": 1096,
+    "maxActive": 8
+  },
+  "poolSamples": [
+    {
+      "at": 1797471752857,
+      "active": 0,
+      "waiting": 0,
+      "waitCount": 1923,
+      "maxActive": 8,
+      "peakActive": 8,
+      "sqlErrors": 0
+    },
+    {
+      "at": 1797471763329,
+      "active": 0,
+      "waiting": 0,
+      "waitCount": 3155,
+      "maxActive": 8,
+      "peakActive": 8,
+      "sqlErrors": 0
+    }
+  ],
+  "server15m": {
+    "requests": 2246,
+    "p95": 1012,
+    "maxMs": 1208,
+    "slowRequests": 145,
+    "sqlCount": 35938
+  }
+}
