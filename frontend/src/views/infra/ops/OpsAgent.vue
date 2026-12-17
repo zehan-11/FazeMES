@@ -121,6 +121,18 @@
               >
             </details>
             <el-button
+              v-if="
+                canReport &&
+                turn.answer.evidence.plan.incident &&
+                ['INCIDENT', 'RECOVERY'].includes(turn.answer.evidence.plan.intent)
+              "
+              type="primary"
+              link
+              :disabled="busy"
+              @click="emit('report', turn.answer.id)"
+              >故障报告</el-button
+            >
+            <el-button
               v-if="turn.answer.evidence.plan.incident"
               type="primary"
               link
@@ -206,8 +218,8 @@ import {
 } from '@/api/infra/ops/agent'
 import { formatDate } from '@/utils/formatTime'
 
-const props = defineProps<{ task?: { id: number; history: boolean } }>()
-const emit = defineEmits<{ evidence: [fact: EvidenceLink, at: number] }>()
+const props = defineProps<{ task?: { id: number; history: boolean }; canReport: boolean }>()
+const emit = defineEmits<{ evidence: [fact: EvidenceLink, at: number]; report: [id: number] }>()
 const examples = [
   { icon: 'ep:monitor', title: '运行概览', text: '目前系统运行情况怎么样？' },
   { icon: 'ep:timer', title: '接口分析', text: '最近半小时哪个接口最慢？' },

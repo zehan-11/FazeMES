@@ -16,6 +16,7 @@ from verify import expect
 
 HERE = Path(__file__).resolve().parent
 UI = ROOT / "frontend/src/views/infra/ops/dashboard-benchmark.json"
+REPORT = ROOT / "backend/yudao-module-mes/src/main/resources/ops/dashboard-benchmark.json"
 USERS = [1, 10, 30, 50]
 VARIANTS = ("before", "after")
 COLUMNS = ["avg", "p95", "p99", "throughput", "sql", "sqlMs", "cpu", "errorRate", "n"]
@@ -229,4 +230,6 @@ if __name__ == "__main__":
         else:
             path = UI if name == UI.name else folder / name
             expect(path.read_text(encoding="utf8") == content, f"Stale artifact: {name}")
+            if name == UI.name:
+                expect(REPORT.read_text(encoding="utf8") == content, "Stale Java report comparison data")
     print("PASS charts, dashboard comparison and report")

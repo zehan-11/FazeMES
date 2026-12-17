@@ -14,6 +14,7 @@
           ><Icon icon="ep:refresh" class="mr-6px" />刷新</el-button
         >
         <el-button type="primary" @click="compare = true">优化实测</el-button>
+        <el-button v-if="canReport" @click="emit('report', range)">全接口报告</el-button>
       </div>
     </div>
     <el-alert
@@ -181,8 +182,13 @@ import { formatDate } from '@/utils/formatTime'
 import { useAppStore } from '@/store/modules/app'
 import OpsBenchmark from './OpsBenchmark.vue'
 
-const props = defineProps<{ canTrace: boolean; initialRoute?: ApiRoute; initialRange?: string }>()
-const emit = defineEmits<{ trace: [id: string] }>()
+const props = defineProps<{
+  canTrace: boolean
+  canReport: boolean
+  initialRoute?: ApiRoute
+  initialRange?: string
+}>()
+const emit = defineEmits<{ trace: [id: string]; report: [range: string] }>()
 const app = useAppStore()
 const view = shallowRef<PerformanceView>()
 const stats = computed(() => view.value?.summary)

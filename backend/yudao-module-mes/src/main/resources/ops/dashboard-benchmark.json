@@ -1,0 +1,118 @@
+[
+  {
+    "users": 1,
+    "date": "2026-12-16",
+    "warmup": 30,
+    "seconds": 60,
+    "rounds": 3,
+    "before": {
+      "avg": 269.7057,
+      "p95": 548,
+      "p99": 579,
+      "throughput": 3.7,
+      "sql": 207,
+      "sqlMs": 106.7832,
+      "cpu": 24.522,
+      "errorRate": 0.0,
+      "n": 666
+    },
+    "after": {
+      "avg": 14.765,
+      "p95": 50,
+      "p99": 60,
+      "throughput": 66.7611,
+      "sql": 16,
+      "sqlMs": 4.953,
+      "cpu": 16.6419,
+      "errorRate": 0.0,
+      "n": 12017
+    }
+  },
+  {
+    "users": 10,
+    "date": "2026-12-16",
+    "warmup": 30,
+    "seconds": 60,
+    "rounds": 3,
+    "before": {
+      "avg": 586.2945,
+      "p95": 702,
+      "p99": 780,
+      "throughput": 17.0167,
+      "sql": 207,
+      "sqlMs": 233.0364,
+      "cpu": 50.9785,
+      "errorRate": 0.0,
+      "n": 3063
+    },
+    "after": {
+      "avg": 94.8382,
+      "p95": 194,
+      "p99": 233,
+      "throughput": 105.05,
+      "sql": 16,
+      "sqlMs": 9.8871,
+      "cpu": 28.3817,
+      "errorRate": 0.0,
+      "n": 18909
+    }
+  },
+  {
+    "users": 30,
+    "date": "2026-12-16",
+    "warmup": 30,
+    "seconds": 60,
+    "rounds": 3,
+    "before": {
+      "avg": 378.5562,
+      "p95": 403,
+      "p99": 1200,
+      "throughput": 79.1611,
+      "sql": 207,
+      "sqlMs": 78.4553,
+      "cpu": 64.0055,
+      "errorRate": 0.0,
+      "n": 14249
+    },
+    "after": {
+      "avg": 149.5371,
+      "p95": 461,
+      "p99": 560,
+      "throughput": 200.5556,
+      "sql": 16,
+      "sqlMs": 6.1759,
+      "cpu": 29.0972,
+      "errorRate": 0.0,
+      "n": 36100
+    }
+  },
+  {
+    "users": 50,
+    "date": "2026-12-16",
+    "warmup": 30,
+    "seconds": 60,
+    "rounds": 3,
+    "before": {
+      "avg": 604.4703,
+      "p95": 649,
+      "p99": 677,
+      "throughput": 82.6722,
+      "sql": 207,
+      "sqlMs": 75.8435,
+      "cpu": 63.368,
+      "errorRate": 0.0,
+      "n": 14881
+    },
+    "after": {
+      "avg": 156.0543,
+      "p95": 173,
+      "p99": 189,
+      "throughput": 320.0611,
+      "sql": 16,
+      "sqlMs": 4.6183,
+      "cpu": 30.4196,
+      "errorRate": 0.0,
+      "n": 57611
+    }
+  }
+]
