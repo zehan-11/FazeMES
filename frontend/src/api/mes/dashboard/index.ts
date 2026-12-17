@@ -1,5 +1,31 @@
 import request from '@/config/axios'
+export interface Machine {
+  id: number
+  name: string
+  code: string
+  status: number
+  workshopId: number
+  stationId?: number | null
+}
 export interface ProductionDashboard {
+  warehouses?: {
+    id: number
+    name: string
+    code: string
+    stockLines: number
+    held: number
+    inbound: number
+    outbound: number
+  }[]
+  machines: Machine[]
+  alerts: { id: number; stationId: number; reason: string; raisedAt: string }[]
+  recent: {
+    id: number
+    stationId: number
+    produced: string | number
+    rejected: string | number
+    reportedAt: string
+  }[]
   produced: number | string
   qualified: number | string
   rejected: number | string
@@ -23,6 +49,7 @@ export interface ProductionDashboard {
   }
   workshops: { id: number; name: string }[]
   workstations: { id: number; name: string; workshopId: number }[]
+  hourly?: { hourOfDay: number; produced: number | string; qualified: number | string }[]
   trend: { day: string; produced: number | string; qualified: number | string }[]
   devices: { status: number; count: number }[]
   tasks: {
